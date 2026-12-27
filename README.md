@@ -11,15 +11,15 @@
 <p align="center">
   <img src="https://img.shields.io/badge/core-Rust-111111?style=flat-square" alt="Rust core">
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-111111?style=flat-square" alt="Windows 10/11">
-  <img src="https://img.shields.io/badge/binary-959%20KiB-111111?style=flat-square" alt="959 KiB binary">
+  <img src="https://img.shields.io/badge/binary-1%20MiB-111111?style=flat-square" alt="1 MiB binary">
   <img src="https://img.shields.io/badge/status-M2%20read--only-111111?style=flat-square" alt="Milestone 2 read-only">
   <img src="https://img.shields.io/badge/telemetry-none-111111?style=flat-square" alt="No telemetry">
   <img src="https://img.shields.io/badge/license-Apache--2.0-111111?style=flat-square" alt="Apache-2.0 license">
 </p>
 
 <p align="center">
-  <strong>1.98M files on C:\ scanned in 6.23 s with dry-run recommendations (41.12 s with hard-link dedup in M1).</strong><br>
-  <strong>959 KiB native binary &middot; zero runtime deps &middot; strictly read-only.</strong><br>
+  <strong>1.98M files on C:\ scanned in 43.43 s with full hard-link dedup (9.22 s with <code>--no-hardlinks</code>).</strong><br>
+  <strong>1,005 KiB native binary &middot; zero runtime deps &middot; strictly read-only.</strong><br>
   <sub>Measured on one Windows machine (NTFS) against the earlier Python prototype: <a href="#numbers">details below</a>.</sub>
 </p>
 
@@ -33,15 +33,15 @@ Right now it is **Milestone 2: read-only rules engine & dry-run recommendations*
 
 ## Numbers
 
-Measured locally on the maintainer's Windows machine (`cargo build --release`, `target\release\offload.exe`, 870,400 bytes stripped) vs. the archived Python 3.12 prototype (`docs/archive/python-m1/`):
+Measured locally on the maintainer's Windows machine from the same `cargo build --release` binary (`target\release\offload.exe`, 1,029,120 bytes stripped) vs. the archived Python 3.12 prototype (`docs/archive/python-m1/`):
 
-| Drive | Files / Folders | Python M1 (hard links on) | Rust M1 (hard links on) | Rust M1 (`--no-hardlinks`) | Windows Used |
+| Drive | Files / Folders | Python M1 (hard links on) | Rust M2 (hard links on) | Rust M2 (`--no-hardlinks`) | Windows Used |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `C:\` | 1,977,663 / 346,385 | 177.42 s *(1.41M files)*\* | **41.12 s** *(18.90 GiB deduped)* | **5.93 s** | 242.95 GiB |
-| `D:\` | 184,578 / 11,806 | 9.45 s | **4.84 s** | — | 188.25 GiB |
-| `E:\` | 116,603 / 14,752 | 14.50 s *(115k files)*\*\* | **2.71 s** | — | 54.68 GiB |
+| `C:\` | 1,978,145 / 346,528 | 177.42 s *(1.41M files)*\* | **43.43 s** *(`recommend`, 474 errors)* | **9.22 s** *(`recommend`, 101 errors)* | 243.01 GiB |
+| `D:\` | 184,578 / 11,806 | 9.45 s | **7.01 s** *(`scan`, 3 errors)* | — | 188.25 GiB |
+| `E:\` | 117,140 / 14,793 | 14.50 s *(115k files)*\*\* | **3.28 s** *(`scan`, 64.35 MiB deduped)* | — | 54.76 GiB |
 
-<sub>\* Python `C:\` ran before the Cloud Files reparse fix, so it skipped `Documents` (16.66 GiB / 432,547 files) and missed 193 OneDrive cloud placeholders (371.17 MiB). Rust traversed them without hydrating stubs. The final Rust `C:\` run above is after review fixes; `D:\` and `E:\` are from the initial Rust release run right before those fixes. `E:\` grew slightly between runs due to `.venv` and `target/`. `C:\` unique bytes (216.26 GiB) sit below Windows `Used` (242.95 GiB) because of NTFS metadata, shadow copies, sparse/compressed allocation, and 474 access-denied entries.</sub>
+<sub>\* Python `C:\` ran before the Cloud Files reparse fix, so it skipped `Documents` (16.66 GiB / 432,547 files) and missed 193 OneDrive cloud placeholders (371.17 MiB). Rust traversed them without hydrating stubs. \*\* `E:\` grew slightly between runs due to `.venv` and `target/`. On the `C:\` `recommend` run with hard-link dedup on: `26.73 GiB` `usually safe to remove`, `31.31 GiB` `safe with a catch`, `57.76 GiB` `remove by the official method`, and `20.41 GiB` `do not touch` (overlaps official method).</sub>
 
 ## Install
 
@@ -51,7 +51,7 @@ Requires Windows 10/11 and Rust 1.83+ (`rustup`).
 cargo build --release
 ```
 
-Binary lands at `target\release\offload.exe` (**959 KiB**, zero runtime dependencies).
+Binary lands at `target\release\offload.exe` (**1,005 KiB**, zero runtime dependencies).
 
 ## Commands
 
@@ -67,12 +67,16 @@ Binary lands at `target\release\offload.exe` (**959 KiB**, zero runtime dependen
 # Skip per-file metadata-only hard-link dedup (faster; may overcount WinSxS)
 .\target\release\offload.exe scan C:\ --no-hardlinks
 
-# Dry-run recommendations (strictly read-only, deduplicated per bucket)
-.\target\release\offload.exe recommend C:\ --no-hardlinks
-.\target\release\offload.exe recommend C:\ --json
+# Dry-run recommendations (actionable items only by default; deduplicated per bucket)
+.\target\release\offload.exe recommend C:\
+.\target\release\offload.exe recommend C:\ --all --show-errors
+.\target\release\offload.exe recommend C:\ --no-hardlinks --json
 
-# Collapse nested single-child chains in scan output
-.\target\release\offload.exe scan C:\ --collapse --no-hardlinks --top 12
+# Export the deterministic rule catalog (single source of truth for future Python agent)
+.\target\release\offload.exe rules --json
+
+# Collapse nested single-child chains in scan output (show up to 20 failed paths)
+.\target\release\offload.exe scan C:\ --collapse --show-errors --no-hardlinks --top 12
 
 # Override worker thread count
 .\target\release\offload.exe scan C:\ --threads 8

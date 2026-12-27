@@ -4,15 +4,16 @@ Short, grounded design for the current read-only CLI. Earlier Milestone 0 specs 
 
 ## Architecture Split
 
-- **Core engine (Rust, repo root):** fast, safe, native Windows scanning, drive reporting, deterministic classification, dry-run recommendations, and future verified moves. Ships as a single stripped `.exe` (**959 KiB** in release build, 982,016 bytes).
+- **Core engine (Rust, repo root):** fast, safe, native Windows scanning, drive reporting, deterministic classification, dry-run recommendations, and future verified moves. Ships as a single stripped `.exe` (**1,005 KiB** in release build, 1,029,120 bytes).
 - **Optional local agent / explainer (Python, later milestone):** out-of-process Ollama (loopback only) + SQLite FTS5 retrieval. Not built yet; the Rust core must always work with zero model and zero Python installed.
 
 ## Milestone 2 Scope
 
 Strictly read-only CLI:
 - `offload drives [--json]`
-- `offload scan <path> [--top 20] [--collapse] [--no-hardlinks] [--threads N] [--json]`
-- `offload recommend <path> [--top 20] [--no-hardlinks] [--threads N] [--json]`
+- `offload rules [--json]`
+- `offload scan <path> [--top 20] [--collapse] [--show-errors] [--no-hardlinks] [--threads N] [--json]`
+- `offload recommend <path> [--top 20] [--all] [--show-errors] [--no-hardlinks] [--threads N] [--json]`
 
 Out of scope right now: moving, deleting, recipe DSL, Ollama, RAG, GUI, installer.
 
@@ -36,10 +37,10 @@ Out of scope right now: moving, deleting, recipe DSL, Ollama, RAG, GUI, installe
 
 ## Measured Results (Maintainer Machine)
 
-- Binary size: `target\release\offload.exe` = **870,400 bytes (850 KiB)** stripped.
-- `C:\` (1,977,663 files / 346,385 folders): **41.12 s** (hard-link dedup on, 75,969 dupes / 18.90 GiB saved, 193 cloud placeholders / 371.17 MiB, 1,530 junctions, 22 symlinks, 76 other, 474 access errors) and **5.93 s** (`--no-hardlinks`, 101 access errors). Python M1 baseline (pre-cloud-fix, 1,410,051 files): **177.42 s**.
-- `D:\` (184,578 files / 11,806 folders): **4.84 s** (initial Rust release run; Python M1: **9.45 s**).
-- `E:\` (116,603 files / 14,752 folders): **2.71 s** (initial Rust release run; Python M1 on 115,010 files: **14.50 s**).
+- Binary size: `target\release\offload.exe` = **1,029,120 bytes (1,005 KiB)** stripped.
+- `C:\` `recommend` (1,978,145 files / 346,528 folders, hard-link dedup on): **43.43 s** (`26.73 GiB` usually safe, `31.31 GiB` safe with a catch, `57.76 GiB` official method, `20.41 GiB` do not touch, 474 access errors). With `--no-hardlinks`: **9.22 s** (101 access errors). Python M1 baseline (pre-cloud-fix, 1,410,051 files): **177.42 s**.
+- `D:\` `scan` (184,578 files / 11,806 folders, hard-link dedup on): **7.01 s** (3 access errors; Python M1: **9.45 s**).
+- `E:\` `scan` (117,140 files / 14,793 folders, hard-link dedup on): **3.28 s** (260 dupes / 64.35 MiB deduped, 3 access errors; Python M1 on 115,010 files: **14.50 s**).
 
 ## Known Real-World Limits
 
