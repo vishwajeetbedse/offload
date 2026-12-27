@@ -11,15 +11,15 @@
 <p align="center">
   <img src="https://img.shields.io/badge/core-Rust-111111?style=flat-square" alt="Rust core">
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-111111?style=flat-square" alt="Windows 10/11">
-  <img src="https://img.shields.io/badge/binary-850%20KiB-111111?style=flat-square" alt="850 KiB binary">
-  <img src="https://img.shields.io/badge/status-M1%20read--only-111111?style=flat-square" alt="Milestone 1 read-only">
+  <img src="https://img.shields.io/badge/binary-959%20KiB-111111?style=flat-square" alt="959 KiB binary">
+  <img src="https://img.shields.io/badge/status-M2%20read--only-111111?style=flat-square" alt="Milestone 2 read-only">
   <img src="https://img.shields.io/badge/telemetry-none-111111?style=flat-square" alt="No telemetry">
   <img src="https://img.shields.io/badge/license-Apache--2.0-111111?style=flat-square" alt="Apache-2.0 license">
 </p>
 
 <p align="center">
-  <strong>1.98M files on C:\ scanned in 41.12 s (5.93 s without hard-link dedup).</strong><br>
-  <strong>850 KiB native binary &middot; zero runtime deps &middot; strictly read-only.</strong><br>
+  <strong>1.98M files on C:\ scanned in 6.23 s with dry-run recommendations (41.12 s with hard-link dedup in M1).</strong><br>
+  <strong>959 KiB native binary &middot; zero runtime deps &middot; strictly read-only.</strong><br>
   <sub>Measured on one Windows machine (NTFS) against the earlier Python prototype: <a href="#numbers">details below</a>.</sub>
 </p>
 
@@ -29,7 +29,7 @@ Your `C:\` drive is down to 28 GiB again. Half of it is caches, models, and old 
 
 **Offload** scans your drives in Rust, labels what it recognizes with plain rules, refuses to touch anything it doesn't recognize, and keeps the future local-model explainer optional in Python so the core works offline with zero AI installed.
 
-Right now it is **Milestone 1: strictly read-only**. No moving, no deleting, no recipes, no Ollama, no GUI, no installer yet.
+Right now it is **Milestone 2: read-only rules engine & dry-run recommendations**. No moving, no deleting, no recipes, no Ollama, no GUI, no installer yet.
 
 ## Numbers
 
@@ -51,7 +51,7 @@ Requires Windows 10/11 and Rust 1.83+ (`rustup`).
 cargo build --release
 ```
 
-Binary lands at `target\release\offload.exe` (**850 KiB**, zero runtime dependencies).
+Binary lands at `target\release\offload.exe` (**959 KiB**, zero runtime dependencies).
 
 ## Commands
 
@@ -66,6 +66,13 @@ Binary lands at `target\release\offload.exe` (**850 KiB**, zero runtime dependen
 
 # Skip per-file metadata-only hard-link dedup (faster; may overcount WinSxS)
 .\target\release\offload.exe scan C:\ --no-hardlinks
+
+# Dry-run recommendations (strictly read-only, deduplicated per bucket)
+.\target\release\offload.exe recommend C:\ --no-hardlinks
+.\target\release\offload.exe recommend C:\ --json
+
+# Collapse nested single-child chains in scan output
+.\target\release\offload.exe scan C:\ --collapse --no-hardlinks --top 12
 
 # Override worker thread count
 .\target\release\offload.exe scan C:\ --threads 8

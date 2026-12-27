@@ -1,17 +1,18 @@
-# Offload — Milestone 1 Design (Rust Core)
+# Offload — Design (Rust Core, Milestone 2 Read-Only)
 
-Short, grounded design for the current read-only prototype. Earlier Milestone 0 specs and the Python M1 baseline live in [docs/archive/](archive/).
+Short, grounded design for the current read-only CLI. Earlier Milestone 0 specs and the Python M1 baseline live in [docs/archive/](archive/).
 
 ## Architecture Split
 
-- **Core engine (Rust, repo root):** fast, safe, native Windows scanning, drive reporting, deterministic classification, and future verified moves. Ships as a single stripped `.exe` (**850 KiB** in release build).
+- **Core engine (Rust, repo root):** fast, safe, native Windows scanning, drive reporting, deterministic classification, dry-run recommendations, and future verified moves. Ships as a single stripped `.exe` (**959 KiB** in release build, 982,016 bytes).
 - **Optional local agent / explainer (Python, later milestone):** out-of-process Ollama (loopback only) + SQLite FTS5 retrieval. Not built yet; the Rust core must always work with zero model and zero Python installed.
 
-## Milestone 1 Scope
+## Milestone 2 Scope
 
 Strictly read-only CLI:
 - `offload drives [--json]`
-- `offload scan <path> [--top 20] [--no-hardlinks] [--threads N] [--json]`
+- `offload scan <path> [--top 20] [--collapse] [--no-hardlinks] [--threads N] [--json]`
+- `offload recommend <path> [--top 20] [--no-hardlinks] [--threads N] [--json]`
 
 Out of scope right now: moving, deleting, recipe DSL, Ollama, RAG, GUI, installer.
 
@@ -23,7 +24,8 @@ Out of scope right now: moving, deleting, recipe DSL, Ollama, RAG, GUI, installe
   - `CreateFileW` (`FILE_READ_ATTRIBUTES` only, `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`) + `GetFileInformationByHandle` for metadata-only link counts/file IDs and root existence checks
   - Never opens file streams, never follows descendant links, never writes/moves/deletes.
 - `src/drives.rs` (`#![forbid(unsafe_code)]`) — typed `DriveInfo`, `list_drives()`, binary-unit `format_bytes()`.
-- `src/rules.rs` (`#![forbid(unsafe_code)]`) — deterministic rules with the 5 exact labels (`unknown` default), full Windows path normalization (`\\?\`, `\\?\UNC\`, case-insensitive, `.`/`..`), unconditional protection of `Windows` and `Program Files`, user-profile scoping (`\Users\<user>\...`) for caches/models/`Downloads`, and drive-root scoping for `$Recycle.Bin`.
+- `src/recommend.rs` (`#![forbid(unsafe_code)]`) — dry-run recommendation engine (`dry_run: true` hardcoded): picks best target drive (fixed NTFS, different letter from scan root, most free bytes), deduplicates overlapping ancestors per bucket (`Cleanable | Movable`, `OfficialMethod`, `Protected`), and provides `collapse_single_child_chains()` for `scan --collapse`.
+- `src/rules.rs` (`#![forbid(unsafe_code)]`) — deterministic rules with the 5 exact labels (`unknown` default), `ActionKind`, `method`, precomputed `Classifier::from_env()`, full Windows path normalization (`\\?\`, `\\?\UNC\`, `.`/`..`), unconditional protection of `Windows`/`Program Files`, user-profile scoping (`\Users\<user>\...`) for caches/models/`Downloads`/Chrome-Edge-Firefox profile caches/Spotify offline cache, drive-root scoping for `$Recycle.Bin`, and official-method rules for `SteamLibrary` and `Docker\wsl`.
 - `src/scanner.rs` (`#![forbid(unsafe_code)]`) — parallel `rayon::scope` directory traversal:
   - `child_id > parent_id` invariant (parent allocates its `DirNode` before spawning children), giving exact `O(dirs)` reverse-order rollup.
   - Junctions (`IO_REPARSE_TAG_MOUNT_POINT`), symlinks (`IO_REPARSE_TAG_SYMLINK`), and unknown reparse tags are skipped and counted without looping.
