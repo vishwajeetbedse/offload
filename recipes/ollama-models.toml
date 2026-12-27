@@ -1,0 +1,29 @@
+[metadata]
+id = "ollama-models"
+schema_version = "0.1"
+app_name = "Ollama Models"
+risk_label = "safe with a catch"
+supported_method_summary = "Relocate Ollama's model store by setting OLLAMA_MODELS and restarting Ollama."
+official_docs_url = "https://docs.ollama.com/faq#where-are-models-stored"
+requires_elevation = false
+reversible_until = "before_cleanup"
+
+[detect]
+default_relative_path = ".ollama\\models"
+process_names = ["ollama.exe", "ollama app.exe"]
+
+[preflight]
+allow_removable = false
+space_multiplier = 1.1
+extra_bytes = 268435456
+
+[switch_over]
+kind = "env_var"
+name = "ollama_models"
+
+[verify]
+algorithm = "sha256"
+
+[undo]
+restore_switch_over = true
+preserve_original = true

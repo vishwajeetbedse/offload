@@ -22,15 +22,17 @@ The following existing tools were reviewed strictly for public behavior, user-ex
 
 ## Current Direct Dependencies — Rust Core
 
-All 56 locked crates (direct and transitive) checked via `cargo metadata` use permissive licenses (no GPL/copyleft or missing licenses).
+All 73 locked crates (direct and transitive) checked via `cargo metadata` use permissive licenses (no GPL/copyleft or missing licenses).
 
 | Crate | Locked Version | License | Source | Purpose | Bundled in Binary? |
 | --- | --- | --- | --- | --- | --- |
 | `clap` | 4.6.10 | MIT OR Apache-2.0 | https://crates.io/crates/clap | CLI argument parsing | Yes |
 | `rayon` | 1.12.0 | MIT OR Apache-2.0 | https://crates.io/crates/rayon | Parallel directory traversal | Yes |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT | https://crates.io/crates/rustc-hash | Fast integer set for hard-link dedup | Yes |
-| `serde` | 1.0.230 | MIT OR Apache-2.0 | https://crates.io/crates/serde | JSON serialization derive | Yes |
-| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | https://crates.io/crates/serde_json | `--json` output | Yes |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | https://crates.io/crates/serde | Serialization derive | Yes |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | https://crates.io/crates/serde_json | `--json` output & atomic journal | Yes |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 | https://crates.io/crates/sha2 | SHA-256 verification manifests & plan token | Yes |
+| `toml` | 0.8.23 | MIT OR Apache-2.0 | https://crates.io/crates/toml | Declarative recipe parsing | Yes |
 | `windows-sys` | 0.59.0 (direct), 0.101.0 (transitive) | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys | Win32 metadata/drive APIs | Yes |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | https://crates.io/crates/tempfile | Isolated temp fixture tests | No (dev-only) |
 

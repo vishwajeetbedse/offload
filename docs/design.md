@@ -1,4 +1,4 @@
-# Offload — Design (Rust Core + Optional Python Agent, Milestone 3 Read-Only)
+# Offload — Design (Rust Core + Optional Python Agent, Milestone 4)
 
 Short, grounded design for the current read-only CLI. Earlier Milestone 0 specs and the Python M1 baseline live in [docs/archive/](archive/).
 
@@ -7,13 +7,15 @@ Short, grounded design for the current read-only CLI. Earlier Milestone 0 specs 
 - **Core engine (Rust, repo root):** fast, safe, native Windows scanning, drive reporting, deterministic classification, dry-run recommendations, and future verified moves. Ships as a single stripped `.exe` (**1,005 KiB** in release build, 1,029,120 bytes).
 - **Optional local agent / explainer (`agent/`, Python 3.12+ stdlib only):** reads `offload rules --json` and `offload recommend --json` via `shell=False`, indexes 29 static plain-language KB cards (all 25 Rust rule IDs + 4 concepts) in in-memory SQLite FTS5, and optionally connects to Ollama strictly over loopback (`127.0.0.1`/`::1`, pinned resolved `localhost` IP, no proxies, no redirects, 256 KiB response cap, Unicode `Cc`/`Cf`/`Zl`/`Zp` + `<UNTRUSTED_DATA>` stripping, double allow-list validation). Works identically when Ollama is stopped or absent.
 
-## Milestone 3 Scope
+## Milestone 4 Scope
 
-Strictly read-only CLI + optional local explainer:
-- Rust: `offload drives`, `offload rules`, `offload scan`, `offload recommend`
-- Python (`agent/`): `python -m offload_agent explain`, `ask`, `kb search`
-
-Out of scope right now: moving, deleting, recipe execution, GUI, installer.
+Adds declarative migration recipes, crash-safe atomic JSON journaling, and the 7-stage reversible move engine (`detect -> preflight -> copy (staging) -> verify -> switch over -> test -> offer cleanup`):
+- Bundled TOML recipes (`recipes/downloads.toml`, `recipes/pip-cache.toml`, `recipes/ollama-models.toml`) embedded via `include_str!` with closed `#[serde(deny_unknown_fields)]` schemas and zero shell execution.
+- `src/journal.rs` (`#![forbid(unsafe_code)]`) — atomic `.tmp` + `sync_all()` + `rename` JSON journal (`open_readonly()` for read-only CLI inspection).
+- `src/migrator.rs` (`#![forbid(unsafe_code)]`) — `PlatformAdapter` trait, deterministic `plan_sha256` (excluding ephemeral `tx_id`/`staging_dir`), dual-tree SHA-256 verification before switch-over, rollback error reporting (`RolledBack` vs `Failed`), ancestor reparse checks, extended-length path handling, and `logical_bytes` preflight sizing.
+- **Safety gate:** `PreviewSystemAdapter` fails closed before copying (`supports_live_switch_over() == false`) until live `HKCU\Environment` and `SHSetKnownFolderPath` adapters are validated in a disposable Windows VM. Stage 7 original removal is never performed in M4 (`AwaitingCleanupDecision`).
+- Note on `downloads.toml`: uses `"remove by the official method"` for the Known Folder API move recipe, while `rules.rs` labels `C:\Users\<user>\Downloads` `"safe with a catch"` during scanning (user files you often want to keep).
+- Out of scope right now: live OS switch-over, Stage 7 deletion/cleanup (M5), GUI (M6), installer (M7).
 
 ## Module Layout
 
