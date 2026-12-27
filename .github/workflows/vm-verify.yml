@@ -1,0 +1,30 @@
+name: Disposable Windows VM Verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, feat/m5-safe-cleanup]
+
+permissions:
+  contents: read
+
+jobs:
+  vm-verify:
+    name: Live OS Switch-Over & Cleanup (Ephemeral windows-latest VM)
+    runs-on: windows-latest
+    env:
+      OFFLOAD_DISPOSABLE_VM: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clippy with live-os feature
+        run: cargo clippy --all-targets --features live-os -- -D warnings
+
+      - name: Run live Windows OS verification tests
+        run: cargo test --features live-os --test vm_verify -- --ignored --nocapture
+
+      - name: Verify default build excludes live-os and passes
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test

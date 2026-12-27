@@ -131,6 +131,74 @@ impl PlatformAdapter for PreviewSystemAdapter {
     }
 }
 
+/// Opt-in live Windows OS adapter (compiled only with `--features live-os`).
+/// Uses `HKCU\Environment`, `SHGetKnownFolderPath`/`SHSetKnownFolderPath`, and ToolHelp.
+#[cfg(all(windows, feature = "live-os"))]
+pub struct LiveWindowsAdapter;
+
+#[cfg(all(windows, feature = "live-os"))]
+impl PlatformAdapter for LiveWindowsAdapter {
+    fn supports_live_switch_over(&self) -> bool {
+        true
+    }
+
+    fn default_source_dir(&self, recipe: &Recipe) -> Option<String> {
+        match recipe.switch_over {
+            SwitchOverOp::KnownFolder {
+                folder: crate::recipe::KnownFolderName::Downloads,
+            } => crate::win32::live_os::get_known_folder_downloads().ok(),
+            SwitchOverOp::EnvVar { .. } => {
+                let profile = std::env::var("USERPROFILE").ok()?;
+                Some(
+                    Path::new(&profile)
+                        .join(&recipe.detect.default_relative_path)
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+            }
+        }
+    }
+
+    fn running_processes(&self, process_names: &[String]) -> io::Result<Vec<String>> {
+        crate::win32::live_os::running_processes_matching(process_names)
+    }
+
+    fn target_drive_info(&self, target_dir: &str) -> io::Result<TargetDriveInfo> {
+        PreviewSystemAdapter.target_drive_info(target_dir)
+    }
+
+    fn read_switch_target(&self, op: SwitchOverOp) -> io::Result<Option<String>> {
+        match op {
+            SwitchOverOp::EnvVar { name } => {
+                crate::win32::live_os::read_user_env_var(name.as_str())
+            }
+            SwitchOverOp::KnownFolder {
+                folder: crate::recipe::KnownFolderName::Downloads,
+            } => crate::win32::live_os::get_known_folder_downloads().map(Some),
+        }
+    }
+
+    fn apply_switch_target(&self, op: SwitchOverOp, new_target: Option<&str>) -> io::Result<()> {
+        match op {
+            SwitchOverOp::EnvVar { name } => match new_target {
+                Some(val) => crate::win32::live_os::set_user_env_var(name.as_str(), val),
+                None => crate::win32::live_os::delete_user_env_var(name.as_str()),
+            },
+            SwitchOverOp::KnownFolder {
+                folder: crate::recipe::KnownFolderName::Downloads,
+            } => {
+                let target = new_target.ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "FOLDERID_Downloads requires an explicit target path",
+                    )
+                })?;
+                crate::win32::live_os::set_known_folder_downloads(target)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MovePlan {
     pub tx_id: String,

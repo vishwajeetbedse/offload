@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/core-Rust-111111?style=flat-square" alt="Rust core">
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-111111?style=flat-square" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/binary-1.73%20MiB-111111?style=flat-square" alt="1.73 MiB binary">
-  <img src="https://img.shields.io/badge/status-M4%20staged%20moves-111111?style=flat-square" alt="Milestone 4 staged moves">
+  <img src="https://img.shields.io/badge/status-M5%20safe%20cleanup-111111?style=flat-square" alt="Milestone 5 safe cleanup">
   <img src="https://img.shields.io/badge/telemetry-none-111111?style=flat-square" alt="No telemetry">
   <img src="https://img.shields.io/badge/license-Apache--2.0-111111?style=flat-square" alt="Apache-2.0 license">
 </p>
@@ -29,7 +29,7 @@ Your `C:\` drive is down to 28 GiB again. Half of it is caches, models, and old 
 
 **Offload** scans your drives in Rust, labels what it recognizes with plain rules, refuses to touch anything it doesn't recognize, and keeps the future local-model explainer optional in Python so the core works offline with zero AI installed.
 
-Right now it is **Milestone 4: declarative recipes & 7-stage reversible move engine** (dry-run by default, fixture-tested; live OS switch-over and Stage 7 original removal stay gated behind VM testing and Milestone 5). No GUI or installer yet.
+Right now it is **Milestone 5: confirmed, link-safe cleanup actions** (dry-run by default, fixture-tested; live OS switch-over and live deletion stay gated behind disposable Windows VM verification). No GUI or installer yet.
 
 ## Numbers
 
@@ -86,6 +86,10 @@ Binary lands at `target\release\offload.exe` (**1,005 KiB**, zero runtime depend
 
 # Inspect recorded/incomplete move transactions (read-only)
 .\target\release\offload.exe journal --state-dir E:\Offload\state
+
+# Preview confirmed cleanup or Stage 7 original removal (dry-run; live delete VM-gated)
+.\target\release\offload.exe cleanup C:\Users\You\AppData\Local\pip\Cache
+.\target\release\offload.exe cleanup-tx <tx-id> --state-dir E:\Offload\state
 
 # Optional Python local explainer (zero runtime deps; works with no Ollama installed)
 $env:PYTHONPATH = "agent\src"
@@ -150,7 +154,7 @@ Windows counts NTFS metadata (`$MFT`, `$LogFile`), shadow copies / `System Volum
 No. It reads cached `FindFirstFileExW` metadata only, detects Cloud Files reparse tags (`0x9000x01A`) and `OFFLINE` / `RECALL_*` flags, never calls `CreateFileW` on cloud files, and never enumerates un-materialized cloud-only folders.
 
 **What's not built yet?**
-Live OS switch-over (gated until disposable Windows VM verification), Stage 7 confirmed removal/cleanup (Milestone 5), desktop UI, and installer. One milestone at a time.
+Live OS switch-over and live deletion (both gated until disposable Windows VM verification), desktop UI (Milestone 6), and installer (Milestone 7). One milestone at a time.
 
 **Where did the earlier Milestone 0 docs and Python prototype go?**
 Preserved in [`docs/archive/`](docs/archive/). `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` return before the first public release.

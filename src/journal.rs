@@ -22,6 +22,7 @@ pub enum TxStage {
     SwitchedOver,
     Tested,
     AwaitingCleanupDecision,
+    CleanedUp,
     RolledBack,
     Failed,
 }
@@ -31,7 +32,7 @@ impl TxStage {
     pub fn is_incomplete(self) -> bool {
         !matches!(
             self,
-            Self::AwaitingCleanupDecision | Self::RolledBack | Self::Failed
+            Self::AwaitingCleanupDecision | Self::CleanedUp | Self::RolledBack | Self::Failed
         )
     }
 
@@ -283,6 +284,7 @@ mod tests {
         }
         for s in [
             TxStage::AwaitingCleanupDecision,
+            TxStage::CleanedUp,
             TxStage::RolledBack,
             TxStage::Failed,
         ] {
@@ -304,6 +306,7 @@ mod tests {
         for s in [
             TxStage::Detected,
             TxStage::PreflightPassed,
+            TxStage::CleanedUp,
             TxStage::RolledBack,
             TxStage::Failed,
         ] {
