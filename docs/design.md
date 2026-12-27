@@ -1,21 +1,19 @@
-# Offload — Design (Rust Core, Milestone 2 Read-Only)
+# Offload — Design (Rust Core + Optional Python Agent, Milestone 3 Read-Only)
 
 Short, grounded design for the current read-only CLI. Earlier Milestone 0 specs and the Python M1 baseline live in [docs/archive/](archive/).
 
 ## Architecture Split
 
 - **Core engine (Rust, repo root):** fast, safe, native Windows scanning, drive reporting, deterministic classification, dry-run recommendations, and future verified moves. Ships as a single stripped `.exe` (**1,005 KiB** in release build, 1,029,120 bytes).
-- **Optional local agent / explainer (Python, later milestone):** out-of-process Ollama (loopback only) + SQLite FTS5 retrieval. Not built yet; the Rust core must always work with zero model and zero Python installed.
+- **Optional local agent / explainer (`agent/`, Python 3.12+ stdlib only):** reads `offload rules --json` and `offload recommend --json` via `shell=False`, indexes 29 static plain-language KB cards (all 25 Rust rule IDs + 4 concepts) in in-memory SQLite FTS5, and optionally connects to Ollama strictly over loopback (`127.0.0.1`/`::1`, pinned resolved `localhost` IP, no proxies, no redirects, 256 KiB response cap, Unicode `Cc`/`Cf`/`Zl`/`Zp` + `<UNTRUSTED_DATA>` stripping, double allow-list validation). Works identically when Ollama is stopped or absent.
 
-## Milestone 2 Scope
+## Milestone 3 Scope
 
-Strictly read-only CLI:
-- `offload drives [--json]`
-- `offload rules [--json]`
-- `offload scan <path> [--top 20] [--collapse] [--show-errors] [--no-hardlinks] [--threads N] [--json]`
-- `offload recommend <path> [--top 20] [--all] [--show-errors] [--no-hardlinks] [--threads N] [--json]`
+Strictly read-only CLI + optional local explainer:
+- Rust: `offload drives`, `offload rules`, `offload scan`, `offload recommend`
+- Python (`agent/`): `python -m offload_agent explain`, `ask`, `kb search`
 
-Out of scope right now: moving, deleting, recipe DSL, Ollama, RAG, GUI, installer.
+Out of scope right now: moving, deleting, recipe execution, GUI, installer.
 
 ## Module Layout
 
