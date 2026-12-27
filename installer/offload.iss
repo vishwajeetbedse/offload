@@ -78,10 +78,10 @@ end;
 
 function NormalizePathList(Paths: string): string;
 var
-  Out, Item, TrimItem: string;
+  Cleaned, Item, TrimItem: string;
   Sep: Integer;
 begin
-  Out := '';
+  Cleaned := '';
   while Paths <> '' do
   begin
     Sep := Pos(';', Paths);
@@ -98,12 +98,12 @@ begin
     TrimItem := Trim(Item);
     if TrimItem <> '' then
     begin
-      if Out <> '' then
-        Out := Out + ';';
-      Out := Out + TrimItem;
+      if Cleaned <> '' then
+        Cleaned := Cleaned + ';';
+      Cleaned := Cleaned + TrimItem;
     end;
   end;
-  Result := Out;
+  Result := Cleaned;
 end;
 
 procedure AddToUserPath(Dir: string);
@@ -140,7 +140,7 @@ end;
 
 procedure RemoveFromUserPath(Dir: string);
 var
-  Paths, NormDir, Remaining, Item, Out: string;
+  Paths, NormDir, Remaining, Item, Updated: string;
   Sep: Integer;
   Changed: Boolean;
 begin
@@ -148,7 +148,7 @@ begin
     Exit;
   NormDir := UpperCase(TrimTrailingSlash(Dir));
   Remaining := Paths;
-  Out := '';
+  Updated := '';
   Changed := False;
   while Remaining <> '' do
   begin
@@ -167,13 +167,13 @@ begin
       Changed := True
     else if Trim(Item) <> '' then
     begin
-      if Out <> '' then
-        Out := Out + ';';
-      Out := Out + Trim(Item);
+      if Updated <> '' then
+        Updated := Updated + ';';
+      Updated := Updated + Trim(Item);
     end;
   end;
   if Changed then
-    RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Out);
+    RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Updated);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
