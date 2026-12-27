@@ -17,12 +17,13 @@ The following existing tools were reviewed strictly for public behavior, user-ex
 | `imDema/FreeMove` | GPL-3.0 | Public behavior and concepts only (incompatible with Apache-2.0) | **No** |
 | `BytexGrid/NeatShift` | GPL-3.0 | Public behavior and concepts only (incompatible with Apache-2.0) | **No** |
 | WizTree | Freeware / Proprietary | Disk-analysis UX concepts only | **No** |
+| TreeSize Free | Freeware / Proprietary | Hierarchical folder tree layout concepts only (original palette, code, and assets) | **No** |
 | WinDirStat | GPL | Disk-analysis UX concepts only | **No** |
 | BleachBit | GPL | Cleanup UX concepts only | **No** |
 
 ## Current Direct Dependencies — Rust Core
 
-All 73 locked crates (direct and transitive) checked via `cargo metadata` use permissive licenses (no GPL/copyleft or missing licenses).
+Default build checks **63** locked Windows crates (direct and transitive) and the `--features gui` build checks **220** locked Windows crates via `cargo metadata`; zero crates carry GPL/LGPL/AGPL or missing licenses.
 
 | Crate | Locked Version | License | Source | Purpose | Bundled in Binary? |
 | --- | --- | --- | --- | --- | --- |

@@ -1,0 +1,15 @@
+Offload — Windows Storage Utility
+
+Offload is a local-first Windows disk inspector and staged migration tool
+licensed under the Apache License, Version 2.0.
+
+Key behavior:
+- Read-only by default: scanning and recommendations never modify files.
+- Zero telemetry: nothing about your drives, files, or paths leaves this device.
+- No administrator privileges required for standard per-user installation.
+- Live OS switch-over and deletion remain disabled in standard release builds
+  unless explicitly enabled via verified workflows; use dry-run previews first.
+
+Uninstalling Offload removes the application binaries, icon, and shortcuts
+created by this installer. It does not delete your personal files or scan
+snapshots.

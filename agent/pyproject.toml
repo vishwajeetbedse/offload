@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "offload-agent"
-version = "0.1.0.dev1"
+version = "0.1.0"
 description = "Optional local-first explainer and FTS5 knowledge base for Offload."
 license = { text = "Apache-2.0" }
 requires-python = ">=3.12"

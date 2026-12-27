@@ -3,7 +3,7 @@ name: Disposable Windows VM Verification
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, feat/m5-safe-cleanup]
+    branches: [main]
 
 permissions:
   contents: read
