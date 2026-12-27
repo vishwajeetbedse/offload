@@ -5,13 +5,14 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use crate::drives::{format_bytes, list_drives, DriveInfo};
+use crate::recommend::{build_recommendations, RecommendationReport};
 use crate::scanner::{scan_path, ScanOptions, ScanResult};
 
 #[derive(Debug, Parser)]
 #[command(
     name = "offload",
     version,
-    about = "Fast, read-only Windows disk inspector (Milestone 1)."
+    about = "Fast, read-only Windows disk inspector (Milestone 2)."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -31,6 +32,26 @@ enum Command {
         /// Directory or drive root to scan.
         path: String,
         /// Number of largest subfolders to list.
+        #[arg(long, default_value_t = 20)]
+        top: usize,
+        /// Skip per-file metadata-only hard-link deduplication.
+        #[arg(long)]
+        no_hardlinks: bool,
+        /// Worker thread count (defaults to logical cores).
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Collapse linear single-child folder chains in largest subfolders.
+        #[arg(long)]
+        collapse: bool,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Scan a path read-only and print dry-run cleanup/move recommendations.
+    Recommend {
+        /// Directory or drive root to scan.
+        path: String,
+        /// Maximum number of recommendations to list.
         #[arg(long, default_value_t = 20)]
         top: usize,
         /// Skip per-file metadata-only hard-link deduplication.
@@ -190,6 +211,87 @@ fn print_scan_report(r: &ScanResult, top: usize) {
     }
 }
 
+fn print_recommend_report(scan: &ScanResult, report: &RecommendationReport) {
+    println!("READ-ONLY DRY RUN — nothing was moved or deleted");
+    println!();
+    println!(
+        "Scan root:                {}",
+        sanitize_text(&report.scan_root)
+    );
+    println!("Elapsed:                  {:.2} s", scan.elapsed_seconds);
+    println!(
+        "Files / folders:          {} / {}",
+        format_u64(scan.file_count),
+        format_u64(scan.dir_count)
+    );
+    let trunc = if scan.errors_truncated {
+        " (sample truncated)"
+    } else {
+        ""
+    };
+    println!(
+        "Access errors:            {}{trunc}",
+        format_u64(scan.error_count)
+    );
+    match (
+        &report.suggested_target_drive,
+        report.suggested_target_free_bytes,
+    ) {
+        (Some(drive), Some(free)) => {
+            println!(
+                "Suggested target drive:   {} ({} free)",
+                sanitize_text(drive),
+                format_bytes(Some(free))
+            );
+        }
+        _ => {
+            println!("Suggested target drive:   (none)");
+        }
+    }
+    println!();
+    println!("Bucket totals (deduplicated per bucket; protected may overlap official):");
+    println!(
+        "  {:<30} {}",
+        "usually safe to remove:",
+        format_bytes(Some(report.usually_safe_bytes))
+    );
+    println!(
+        "  {:<30} {}",
+        "safe with a catch:",
+        format_bytes(Some(report.safe_with_catch_bytes))
+    );
+    println!(
+        "  {:<30} {}",
+        "remove by the official method:",
+        format_bytes(Some(report.official_method_bytes))
+    );
+    println!(
+        "  {:<30} {}",
+        "do not touch:",
+        format_bytes(Some(report.protected_bytes))
+    );
+    println!();
+    println!("Recommendations ({}):", report.recommendations.len());
+    if report.recommendations.is_empty() {
+        println!("  (none)");
+        return;
+    }
+    for (idx, rec) in report.recommendations.iter().enumerate() {
+        println!(
+            "  {}. [{}] {} | {} | {}",
+            idx + 1,
+            rec.risk_label,
+            format_bytes(Some(rec.unique_bytes)),
+            rec.rule_id,
+            sanitize_text(&rec.path)
+        );
+        println!("     Reason: {}", rec.reason);
+        if let Some(method) = rec.method {
+            println!("     Method: {method}");
+        }
+    }
+}
+
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
@@ -213,6 +315,7 @@ pub fn run() -> ExitCode {
             top,
             no_hardlinks,
             threads,
+            collapse,
             json,
         } => {
             let opts = ScanOptions {
@@ -220,6 +323,8 @@ pub fn run() -> ExitCode {
                 check_hardlinks: !no_hardlinks,
                 threads,
                 max_errors: 1000,
+                collapse,
+                collect_matches: false,
             };
             let result = match scan_path(&path, &opts) {
                 Ok(r) => r,
@@ -238,6 +343,43 @@ pub fn run() -> ExitCode {
                 }
             } else {
                 print_scan_report(&result, top);
+            }
+            ExitCode::SUCCESS
+        }
+        Command::Recommend {
+            path,
+            top,
+            no_hardlinks,
+            threads,
+            json,
+        } => {
+            let opts = ScanOptions {
+                top,
+                check_hardlinks: !no_hardlinks,
+                threads,
+                max_errors: 1000,
+                collapse: false,
+                collect_matches: true,
+            };
+            let result = match scan_path(&path, &opts) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("Error: {}", sanitize_text(&e.to_string()));
+                    return ExitCode::FAILURE;
+                }
+            };
+            let drives = list_drives();
+            let report = build_recommendations(&result.root, &result.matched_folders, &drives, top);
+            if json {
+                match serde_json::to_string_pretty(&report) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                print_recommend_report(&result, &report);
             }
             ExitCode::SUCCESS
         }

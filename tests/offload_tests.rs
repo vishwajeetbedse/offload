@@ -387,3 +387,84 @@ fn cli_drives_and_scan_json() {
     assert!(!out_bad.status.success());
     assert!(String::from_utf8_lossy(&out_bad.stderr).contains("Error:"));
 }
+
+#[test]
+fn cli_recommend_json_and_text_are_read_only_and_deduped() {
+    let exe = env!("CARGO_BIN_EXE_offload");
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let f_temp = root.join(r"Users\alice\AppData\Local\Temp\f.bin");
+    let f_dl = root.join(r"Users\alice\Downloads\g.bin");
+    let f_steam_top = root.join(r"SteamLibrary\extra.bin");
+    let f_steam_sub = root.join(r"SteamLibrary\steamapps\common\game.bin");
+    write_bytes(&f_temp, 300);
+    write_bytes(&f_dl, 200);
+    write_bytes(&f_steam_top, 1000);
+    write_bytes(&f_steam_sub, 400);
+
+    let out = Command::new(exe)
+        .args(["recommend", root.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["dry_run"], true);
+    // Nested Users\alice\... inside an arbitrary tempdir stays `unknown`, while
+    // SteamLibrary + SteamLibrary\steamapps\common match and dedup without double counting.
+    assert_eq!(report["usually_safe_bytes"], 0);
+    assert_eq!(report["safe_with_catch_bytes"], 0);
+    assert_eq!(report["official_method_bytes"], 1400);
+    assert_eq!(report["protected_bytes"], 0);
+
+    let recs = report["recommendations"].as_array().unwrap();
+    assert_eq!(recs.len(), 1);
+    assert_eq!(recs[0]["rule_id"], "steam-library");
+    assert_eq!(recs[0]["unique_bytes"], 1400);
+
+    let out_txt = Command::new(exe)
+        .args(["recommend", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out_txt.status.success());
+    let txt = String::from_utf8_lossy(&out_txt.stdout);
+    assert!(txt.contains("READ-ONLY DRY RUN"));
+    assert!(txt.contains("steam-library"));
+
+    // Verify zero files were mutated or deleted.
+    assert_eq!(fs::metadata(&f_temp).unwrap().len(), 300);
+    assert_eq!(fs::metadata(&f_dl).unwrap().len(), 200);
+    assert_eq!(fs::metadata(&f_steam_top).unwrap().len(), 1000);
+    assert_eq!(fs::metadata(&f_steam_sub).unwrap().len(), 400);
+}
+
+#[test]
+fn cli_scan_collapse_json_collapses_linear_chain() {
+    let exe = env!("CARGO_BIN_EXE_offload");
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let deep = root.join(r"chain\a\b\c");
+    write_bytes(&deep.join("big.bin"), 1000);
+    write_bytes(&root.join(r"chain\a\side.bin"), 10);
+    write_bytes(&root.join(r"other\small.bin"), 20);
+
+    let out = Command::new(exe)
+        .args(["scan", root.to_str().unwrap(), "--collapse", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+
+    let scan: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let paths: Vec<&str> = scan["top_folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![deep.to_str().unwrap(), root.join("other").to_str().unwrap(),]
+    );
+}

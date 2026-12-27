@@ -9,7 +9,7 @@ use std::time::Instant;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 
-use crate::rules::classify_path;
+use crate::rules::{classify_path, ActionKind, Classification, Classifier};
 
 // Windows file attribute flags (winnt.h)
 pub const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
@@ -74,6 +74,8 @@ pub struct ScanResult {
     pub root_risk_label: &'static str,
     pub root_rule_id: Option<&'static str>,
     pub top_folders: Vec<FolderSummary>,
+    #[serde(skip)]
+    pub matched_folders: Vec<FolderSummary>,
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +84,8 @@ pub struct ScanOptions {
     pub check_hardlinks: bool,
     pub threads: Option<usize>,
     pub max_errors: usize,
+    pub collapse: bool,
+    pub collect_matches: bool,
 }
 
 impl Default for ScanOptions {
@@ -91,6 +95,8 @@ impl Default for ScanOptions {
             check_hardlinks: true,
             threads: None,
             max_errors: 1000,
+            collapse: false,
+            collect_matches: false,
         }
     }
 }
@@ -467,24 +473,89 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
             .then_with(|| nodes[a].path_display.cmp(&nodes[b].path_display))
     });
 
-    let top_folders = indices
-        .into_iter()
-        .take(options.top)
-        .map(|i| {
-            let path = nodes[i].path_display.clone();
-            let cls = classify_path(&path);
-            FolderSummary {
-                path,
-                logical_bytes: incl_logical[i],
-                unique_bytes: incl_unique[i],
-                file_count: incl_files[i],
-                risk_label: cls.label,
-                rule_id: cls.rule_id,
-            }
-        })
-        .collect();
+    let collapse_limit = if options.collapse {
+        options.top.saturating_mul(10).max(200)
+    } else {
+        options.top
+    };
 
-    let root_cls = classify_path(&root_display);
+    let build_top = |classify_fn: &dyn Fn(&str) -> Classification| -> Vec<FolderSummary> {
+        indices
+            .iter()
+            .take(collapse_limit)
+            .map(|&i| {
+                let path = nodes[i].path_display.clone();
+                let cls = classify_fn(&path);
+                FolderSummary {
+                    path,
+                    logical_bytes: incl_logical[i],
+                    unique_bytes: incl_unique[i],
+                    file_count: incl_files[i],
+                    risk_label: cls.label,
+                    rule_id: cls.rule_id,
+                }
+            })
+            .collect()
+    };
+
+    let (root_cls, top_candidates, matched_folders) = if options.collect_matches {
+        const BUCKET_RECLAIMABLE: u8 = 1;
+        const BUCKET_OFFICIAL: u8 = 2;
+        const BUCKET_PROTECTED: u8 = 4;
+
+        let classifier = Classifier::from_env();
+        let root_cls = classifier.classify(&root_display);
+        let top_candidates = build_top(&|p| classifier.classify(p));
+
+        let mut ancestor_mask = vec![0u8; nodes.len()];
+        let mut matched_folders = Vec::new();
+        for i in 0..nodes.len() {
+            let parent_mask = nodes[i].parent.map_or(0, |p| ancestor_mask[p]);
+            if (parent_mask & BUCKET_PROTECTED) != 0 {
+                ancestor_mask[i] = parent_mask;
+                continue;
+            }
+            let cls = if i == 0 {
+                root_cls.clone()
+            } else {
+                classifier.classify(&nodes[i].path_display)
+            };
+            let bucket_bit = match cls.action_kind {
+                ActionKind::Cleanable | ActionKind::Movable => BUCKET_RECLAIMABLE,
+                ActionKind::OfficialMethod => BUCKET_OFFICIAL,
+                ActionKind::Protected => BUCKET_PROTECTED,
+                ActionKind::Unknown => 0,
+            };
+            if bucket_bit != 0 && cls.rule_id.is_some() && (parent_mask & bucket_bit) == 0 {
+                matched_folders.push(FolderSummary {
+                    path: nodes[i].path_display.clone(),
+                    logical_bytes: incl_logical[i],
+                    unique_bytes: incl_unique[i],
+                    file_count: incl_files[i],
+                    risk_label: cls.label,
+                    rule_id: cls.rule_id,
+                });
+            }
+            ancestor_mask[i] = parent_mask | bucket_bit;
+        }
+        matched_folders.sort_unstable_by(|a, b| {
+            b.unique_bytes
+                .cmp(&a.unique_bytes)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+
+        (root_cls, top_candidates, matched_folders)
+    } else {
+        let root_cls = classify_path(&root_display);
+        let top_candidates = build_top(&classify_path);
+        (root_cls, top_candidates, Vec::new())
+    };
+
+    let top_folders = if options.collapse {
+        crate::recommend::collapse_single_child_chains(&top_candidates, options.top)
+    } else {
+        top_candidates
+    };
     let error_count = shared.error_count.load(Ordering::Relaxed);
 
     Ok(ScanResult {
@@ -509,6 +580,7 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
         root_risk_label: root_cls.label,
         root_rule_id: root_cls.rule_id,
         top_folders,
+        matched_folders,
     })
 }
 
