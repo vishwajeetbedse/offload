@@ -1,0 +1,29 @@
+[metadata]
+id = "windows-known-folder-downloads"
+schema_version = "0.1"
+app_name = "Windows Downloads Folder"
+risk_label = "remove by the official method"
+supported_method_summary = "Move the Downloads known folder using Windows Shell known-folder relocation (FOLDERID_Downloads)."
+official_docs_url = "https://learn.microsoft.com/en-us/windows/win32/shell/known-folders"
+requires_elevation = false
+reversible_until = "before_cleanup"
+
+[detect]
+default_relative_path = "Downloads"
+process_names = ["chrome.exe", "msedge.exe", "firefox.exe"]
+
+[preflight]
+allow_removable = false
+space_multiplier = 1.1
+extra_bytes = 104857600
+
+[switch_over]
+kind = "known_folder"
+folder = "downloads"
+
+[verify]
+algorithm = "sha256"
+
+[undo]
+restore_switch_over = true
+preserve_original = true

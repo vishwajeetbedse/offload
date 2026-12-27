@@ -1,0 +1,29 @@
+[metadata]
+id = "pip-cache"
+schema_version = "0.1"
+app_name = "pip Package Cache"
+risk_label = "usually safe to remove"
+supported_method_summary = "Relocate pip's cache directory by setting PIP_CACHE_DIR to the new location."
+official_docs_url = "https://pip.pypa.io/en/stable/topics/caching/"
+requires_elevation = false
+reversible_until = "before_cleanup"
+
+[detect]
+default_relative_path = "AppData\\Local\\pip\\Cache"
+process_names = ["pip.exe", "python.exe"]
+
+[preflight]
+allow_removable = false
+space_multiplier = 1.05
+extra_bytes = 52428800
+
+[switch_over]
+kind = "env_var"
+name = "pip_cache_dir"
+
+[verify]
+algorithm = "sha256"
+
+[undo]
+restore_switch_over = true
+preserve_original = true
