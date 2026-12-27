@@ -543,6 +543,7 @@ pub fn run() -> ExitCode {
                 max_errors: 1000,
                 collapse,
                 collect_matches: false,
+                collect_tree: false,
                 show_progress: !json && std::io::stderr().is_terminal(),
             };
             let result = match scan_path(&path, &opts) {
@@ -581,6 +582,7 @@ pub fn run() -> ExitCode {
                 max_errors: 1000,
                 collapse: false,
                 collect_matches: true,
+                collect_tree: false,
                 show_progress: !json && std::io::stderr().is_terminal(),
             };
             let result = match scan_path(&path, &opts) {

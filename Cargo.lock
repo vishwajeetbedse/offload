@@ -2308,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "offload"
-version = "0.1.0-dev.1"
+version = "0.1.0"
 dependencies = [
  "clap",
  "eframe",

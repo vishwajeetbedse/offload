@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows Installer & Portable Archive
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve and validate version
+        id: version
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not $ver) { throw "Could not extract version from Cargo.toml" }
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $tagVer = "${{ github.ref_name }}".TrimStart('v')
+            if ($tagVer -ne $ver) {
+              throw "Git tag version '$tagVer' does not match Cargo.toml version '$ver'"
+            }
+          }
+          $base = ($ver -split '-')[0]
+          $parts = $base -split '\.'
+          while ($parts.Count -lt 4) { $parts += '0' }
+          $verInfo = ($parts[0..3] -join '.')
+          "ver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "ver_info=$verInfo" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Version: $ver (VersionInfo: $verInfo)"
+
+      - name: Verify formatting, lint, and tests
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --features gui -- -D warnings
+          cargo test
+          cargo test --features gui
+
+      - name: Build release CLI and Desktop UI
+        run: |
+          cargo build --release --bin offload
+          cargo build --release --features gui --bin offload-gui
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Compile Windows Installer
+        shell: pwsh
+        env:
+          APP_VER: ${{ steps.version.outputs.ver }}
+          APP_VER_INFO: ${{ steps.version.outputs.ver_info }}
+        run: |
+          $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $iscc = if ($cmd) { $cmd.Source } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
+          & $iscc "/DMyAppVersion=$env:APP_VER" "/DMyAppVersionInfo=$env:APP_VER_INFO" installer\offload.iss
+
+      - name: Build portable ZIP and SHA-256 checksums
+        shell: pwsh
+        env:
+          APP_VER: ${{ steps.version.outputs.ver }}
+        run: |
+          $stage = "installer\portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\release\offload.exe", "target\release\offload-gui.exe", "installer\offload.ico", "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md" -Destination $stage
+          $zip = "installer\Output\Offload-$env:APP_VER-x64-portable.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          $files = Get-ChildItem "installer\Output\*" -File | Where-Object { $_.Extension -in ".exe", ".zip" } | Sort-Object Name
+          $lines = $files | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          }
+          $content = ($lines -join "`n") + "`n"
+          [System.IO.File]::WriteAllText((Resolve-Path "installer\Output").Path + "\SHA256SUMS.txt", $content, [System.Text.UTF8Encoding]::new($false))
+          Get-Content "installer\Output\SHA256SUMS.txt"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: offload-windows-x64
+          path: installer/Output/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: offload-windows-x64
+          path: dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt

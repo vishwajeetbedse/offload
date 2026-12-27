@@ -51,6 +51,21 @@ pub struct FolderSummary {
     pub rule_id: Option<&'static str>,
 }
 
+#[derive(Debug, Clone)]
+pub struct TreeNode {
+    pub id: usize,
+    pub parent: Option<usize>,
+    pub name: String,
+    pub path: String,
+    pub unique_bytes: u64,
+    pub logical_bytes: u64,
+    pub file_count: u64,
+    pub dir_count: u64,
+    pub risk_label: &'static str,
+    pub rule_id: Option<&'static str>,
+    pub children: Vec<usize>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ScanResult {
     pub root: String,
@@ -76,6 +91,8 @@ pub struct ScanResult {
     pub top_folders: Vec<FolderSummary>,
     #[serde(skip)]
     pub matched_folders: Vec<FolderSummary>,
+    #[serde(skip)]
+    pub tree_nodes: Vec<TreeNode>,
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +103,7 @@ pub struct ScanOptions {
     pub max_errors: usize,
     pub collapse: bool,
     pub collect_matches: bool,
+    pub collect_tree: bool,
     pub show_progress: bool,
 }
 
@@ -98,6 +116,7 @@ impl Default for ScanOptions {
             max_errors: 1000,
             collapse: false,
             collect_matches: false,
+            collect_tree: false,
             show_progress: false,
         }
     }
@@ -604,12 +623,18 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
             .collect()
     };
 
+    let shared_classifier = if options.collect_matches || options.collect_tree {
+        Some(Classifier::from_env())
+    } else {
+        None
+    };
+
     let (root_cls, top_candidates, matched_folders) = if options.collect_matches {
         const BUCKET_RECLAIMABLE: u8 = 1;
         const BUCKET_OFFICIAL: u8 = 2;
         const BUCKET_PROTECTED: u8 = 4;
 
-        let classifier = Classifier::from_env();
+        let classifier = shared_classifier.as_ref().expect("initialized above");
         let root_cls = classifier.classify(&root_display);
         let top_candidates = build_top(&|p| classifier.classify(p));
 
@@ -664,6 +689,60 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
     } else {
         top_candidates
     };
+
+    let tree_nodes = if options.collect_tree {
+        let classifier = shared_classifier.as_ref().expect("initialized above");
+        let mut incl_dirs = vec![0u64; nodes.len()];
+        let mut children_of: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        for i in (0..nodes.len()).rev() {
+            if let Some(parent) = nodes[i].parent {
+                incl_dirs[parent] += incl_dirs[i] + 1;
+                children_of[parent].push(i);
+            }
+        }
+        for ch in &mut children_of {
+            ch.sort_unstable_by(|&a, &b| {
+                incl_unique[b]
+                    .cmp(&incl_unique[a])
+                    .then_with(|| incl_logical[b].cmp(&incl_logical[a]))
+                    .then_with(|| nodes[a].path_display.cmp(&nodes[b].path_display))
+            });
+        }
+        nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let cls = if i == 0 {
+                    root_cls.clone()
+                } else {
+                    classify_node(&n.path_display, n.is_cargo_target, &|p| {
+                        classifier.classify(p)
+                    })
+                };
+                let name = if i == 0 {
+                    n.path_display.clone()
+                } else {
+                    let trimmed = n.path_display.trim_end_matches('\\');
+                    trimmed.rsplit('\\').next().unwrap_or(trimmed).to_string()
+                };
+                TreeNode {
+                    id: i,
+                    parent: n.parent,
+                    name,
+                    path: n.path_display.clone(),
+                    unique_bytes: incl_unique[i],
+                    logical_bytes: incl_logical[i],
+                    file_count: incl_files[i],
+                    dir_count: incl_dirs[i],
+                    risk_label: cls.label,
+                    rule_id: cls.rule_id,
+                    children: std::mem::take(&mut children_of[i]),
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let error_count = shared.error_count.load(Ordering::Relaxed);
 
     Ok(ScanResult {
@@ -689,6 +768,7 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
         root_rule_id: root_cls.rule_id,
         top_folders,
         matched_folders,
+        tree_nodes,
     })
 }
 
@@ -864,5 +944,51 @@ mod tests {
             subdirs_without,
             vec![(r"\\?\C:\Other\target".to_string(), false)]
         );
+    }
+
+    #[test]
+    fn collect_tree_populates_hierarchy_and_sorts_children() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let big = tmp.path().join("big");
+        let small = tmp.path().join("small");
+        let nested = big.join("nested");
+        std::fs::create_dir_all(&nested).expect("mkdir big/nested");
+        std::fs::create_dir_all(&small).expect("mkdir small");
+        std::fs::write(nested.join("a.bin"), vec![0u8; 4096]).expect("write a.bin");
+        std::fs::write(small.join("b.bin"), vec![0u8; 128]).expect("write b.bin");
+
+        let root_str = tmp.path().to_string_lossy().to_string();
+        let off = scan_path(
+            &root_str,
+            &ScanOptions {
+                collect_tree: false,
+                ..Default::default()
+            },
+        )
+        .expect("scan without tree");
+        assert!(off.tree_nodes.is_empty());
+
+        let on = scan_path(
+            &root_str,
+            &ScanOptions {
+                collect_tree: true,
+                check_hardlinks: false,
+                ..Default::default()
+            },
+        )
+        .expect("scan with tree");
+        assert_eq!(on.tree_nodes.len(), 4);
+        let root = &on.tree_nodes[0];
+        assert_eq!(root.id, 0);
+        assert!(root.parent.is_none());
+        assert_eq!(root.dir_count, 3);
+        assert_eq!(root.children.len(), 2);
+        let first_child = &on.tree_nodes[root.children[0]];
+        let second_child = &on.tree_nodes[root.children[1]];
+        assert_eq!(first_child.name, "big");
+        assert_eq!(second_child.name, "small");
+        assert!(first_child.unique_bytes > second_child.unique_bytes);
+        assert_eq!(first_child.parent, Some(0));
+        assert_eq!(first_child.dir_count, 1);
     }
 }
