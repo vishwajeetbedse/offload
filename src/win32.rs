@@ -372,3 +372,323 @@ pub fn root_is_dir(ext_path: &str) -> io::Result<bool> {
     let info = unsafe { info.assume_init() };
     Ok((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
 }
+
+#[cfg(feature = "live-os")]
+pub mod live_os {
+    //! Opt-in live Windows OS primitives gated behind `--features live-os`.
+    //! Default builds do not compile any registry-write or Known Folder redirection code.
+
+    use std::ffi::OsString;
+    use std::io;
+    use std::mem::MaybeUninit;
+    use std::os::windows::ffi::OsStringExt;
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE,
+        INVALID_HANDLE_VALUE, LPARAM,
+    };
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+        HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_EXPAND_SZ, REG_SZ,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Downloads, SHGetKnownFolderPath, SHSetKnownFolderPath, KF_FLAG_DEFAULT,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+    };
+
+    use super::{to_wide_null, wide_buf_to_string};
+
+    struct RegKeyGuard(HKEY);
+
+    impl Drop for RegKeyGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: `self.0` is an owned registry key handle from `RegOpenKeyExW`.
+                unsafe {
+                    RegCloseKey(self.0);
+                }
+            }
+        }
+    }
+
+    struct SnapshotGuard(HANDLE);
+
+    impl Drop for SnapshotGuard {
+        fn drop(&mut self) {
+            if self.0 != INVALID_HANDLE_VALUE && !self.0.is_null() {
+                // SAFETY: `self.0` is an owned snapshot handle from `CreateToolhelp32Snapshot`.
+                unsafe {
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    fn validate_env_name(name: &str) -> io::Result<()> {
+        if matches!(name, "PIP_CACHE_DIR" | "OLLAMA_MODELS") {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("unsupported user environment variable: {name}"),
+            ))
+        }
+    }
+
+    /// Read a user-scoped environment variable directly from `HKCU\Environment`.
+    pub fn read_user_env_var(name: &str) -> io::Result<Option<String>> {
+        validate_env_name(name)?;
+        let subkey = to_wide_null("Environment");
+        let val_name = to_wide_null(name);
+        let mut hkey: HKEY = std::ptr::null_mut();
+
+        // SAFETY: `subkey` is NUL-terminated; `hkey` points to writable `HKEY`.
+        let open_rc =
+            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+        if open_rc == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        if open_rc != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(open_rc as i32));
+        }
+        let _guard = RegKeyGuard(hkey);
+
+        let mut reg_type = 0u32;
+        let mut byte_len = 0u32;
+        // SAFETY: First call queries required buffer size with null data pointer.
+        let query_rc = unsafe {
+            RegQueryValueExW(
+                hkey,
+                val_name.as_ptr(),
+                std::ptr::null(),
+                &mut reg_type,
+                std::ptr::null_mut(),
+                &mut byte_len,
+            )
+        };
+        if query_rc == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        if query_rc != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(query_rc as i32));
+        }
+        if reg_type != REG_SZ && reg_type != REG_EXPAND_SZ {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("HKCU\\Environment\\{name} has unexpected registry type {reg_type}"),
+            ));
+        }
+
+        let u16_len = (byte_len as usize).div_ceil(2).max(1);
+        let mut buf = vec![0u16; u16_len];
+        let mut actual_bytes = (buf.len() * 2) as u32;
+        // SAFETY: `buf` is a writable UTF-16 buffer matching `actual_bytes`.
+        let read_rc = unsafe {
+            RegQueryValueExW(
+                hkey,
+                val_name.as_ptr(),
+                std::ptr::null(),
+                &mut reg_type,
+                buf.as_mut_ptr().cast(),
+                &mut actual_bytes,
+            )
+        };
+        if read_rc != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(read_rc as i32));
+        }
+        Ok(Some(wide_buf_to_string(&buf)))
+    }
+
+    fn broadcast_env_change() {
+        let env = to_wide_null("Environment");
+        let mut _result: usize = 0;
+        // SAFETY: `env` is NUL-terminated UTF-16; timeout prevents hanging on unresponsive windows.
+        unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                0,
+                env.as_ptr() as LPARAM,
+                SMTO_ABORTIFHUNG,
+                2_000,
+                &mut _result,
+            );
+        }
+    }
+
+    /// Set a user-scoped environment variable in `HKCU\Environment` (`REG_SZ`) and broadcast.
+    pub fn set_user_env_var(name: &str, value: &str) -> io::Result<()> {
+        validate_env_name(name)?;
+        let subkey = to_wide_null("Environment");
+        let val_name = to_wide_null(name);
+        let wide_val = to_wide_null(value);
+        let mut hkey: HKEY = std::ptr::null_mut();
+
+        // SAFETY: `subkey` is NUL-terminated; `hkey` points to writable `HKEY`.
+        let open_rc = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                KEY_SET_VALUE,
+                &mut hkey,
+            )
+        };
+        if open_rc != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(open_rc as i32));
+        }
+        let _guard = RegKeyGuard(hkey);
+
+        let byte_len = (wide_val.len() * 2) as u32;
+        // SAFETY: `val_name` and `wide_val` are NUL-terminated UTF-16 buffers matching `byte_len`.
+        let set_rc = unsafe {
+            RegSetValueExW(
+                hkey,
+                val_name.as_ptr(),
+                0,
+                REG_SZ,
+                wide_val.as_ptr().cast(),
+                byte_len,
+            )
+        };
+        if set_rc != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(set_rc as i32));
+        }
+        broadcast_env_change();
+        Ok(())
+    }
+
+    /// Delete a user-scoped environment variable from `HKCU\Environment` (idempotent) and broadcast.
+    pub fn delete_user_env_var(name: &str) -> io::Result<()> {
+        validate_env_name(name)?;
+        let subkey = to_wide_null("Environment");
+        let val_name = to_wide_null(name);
+        let mut hkey: HKEY = std::ptr::null_mut();
+
+        // SAFETY: `subkey` is NUL-terminated; `hkey` points to writable `HKEY`.
+        let open_rc = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                KEY_SET_VALUE,
+                &mut hkey,
+            )
+        };
+        if open_rc == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        if open_rc != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(open_rc as i32));
+        }
+        let _guard = RegKeyGuard(hkey);
+
+        // SAFETY: `hkey` is valid and `val_name` is NUL-terminated UTF-16.
+        let del_rc = unsafe { RegDeleteValueW(hkey, val_name.as_ptr()) };
+        if del_rc != ERROR_SUCCESS && del_rc != ERROR_FILE_NOT_FOUND {
+            return Err(io::Error::from_raw_os_error(del_rc as i32));
+        }
+        broadcast_env_change();
+        Ok(())
+    }
+
+    /// Read the current Windows Known Folder target path for `FOLDERID_Downloads`.
+    pub fn get_known_folder_downloads() -> io::Result<String> {
+        let mut raw_ptr: *mut u16 = std::ptr::null_mut();
+        // SAFETY: `FOLDERID_Downloads` is a static valid GUID; `raw_ptr` receives a CoTaskMem buffer.
+        let hr = unsafe {
+            SHGetKnownFolderPath(
+                &FOLDERID_Downloads,
+                KF_FLAG_DEFAULT as u32,
+                std::ptr::null_mut(),
+                &mut raw_ptr,
+            )
+        };
+        if hr != 0 {
+            return Err(io::Error::from_raw_os_error(hr));
+        }
+        if raw_ptr.is_null() {
+            return Err(io::Error::other(
+                "SHGetKnownFolderPath returned a null pointer",
+            ));
+        }
+
+        let mut len = 0usize;
+        // SAFETY: `raw_ptr` is a valid NUL-terminated UTF-16 string allocated by the Shell.
+        unsafe {
+            while *raw_ptr.add(len) != 0 {
+                len += 1;
+            }
+            let slice = std::slice::from_raw_parts(raw_ptr, len);
+            let s = OsString::from_wide(slice).to_string_lossy().into_owned();
+            CoTaskMemFree(raw_ptr.cast());
+            Ok(s)
+        }
+    }
+
+    /// Redirect `FOLDERID_Downloads` using the official Windows Known Folder API.
+    pub fn set_known_folder_downloads(new_path: &str) -> io::Result<()> {
+        let wide = to_wide_null(new_path);
+        // SAFETY: `FOLDERID_Downloads` is static valid GUID; `wide` is NUL-terminated UTF-16.
+        let hr = unsafe {
+            SHSetKnownFolderPath(&FOLDERID_Downloads, 0, std::ptr::null_mut(), wide.as_ptr())
+        };
+        if hr != 0 {
+            return Err(io::Error::from_raw_os_error(hr));
+        }
+        Ok(())
+    }
+
+    /// Return any running process executable names matching `targets` (case-insensitive).
+    pub fn running_processes_matching(targets: &[String]) -> io::Result<Vec<String>> {
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        // SAFETY: `TH32CS_SNAPPROCESS` with pid 0 snapshots current running processes.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot == INVALID_HANDLE_VALUE {
+            // SAFETY: Called immediately after `CreateToolhelp32Snapshot` failed.
+            let code = unsafe { GetLastError() };
+            return Err(io::Error::from_raw_os_error(code as i32));
+        }
+        let _guard = SnapshotGuard(snapshot);
+
+        let mut entry = MaybeUninit::<PROCESSENTRY32W>::zeroed();
+        // SAFETY: `dwSize` must be initialized before calling `Process32FirstW`.
+        unsafe {
+            (*entry.as_mut_ptr()).dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        }
+
+        // SAFETY: `snapshot` is valid and `entry` has `dwSize` set.
+        if unsafe { Process32FirstW(snapshot, entry.as_mut_ptr()) } == 0 {
+            return Ok(Vec::new());
+        }
+
+        let mut matches = Vec::new();
+        loop {
+            // SAFETY: `Process32FirstW` / `Process32NextW` succeeded and initialized `entry`.
+            let pe = unsafe { entry.assume_init_ref() };
+            let exe = wide_buf_to_string(&pe.szExeFile);
+            if targets.iter().any(|t| t.eq_ignore_ascii_case(&exe))
+                && !matches
+                    .iter()
+                    .any(|m: &String| m.eq_ignore_ascii_case(&exe))
+            {
+                matches.push(exe);
+            }
+            // SAFETY: `snapshot` is valid and `entry.dwSize` remains set.
+            if unsafe { Process32NextW(snapshot, entry.as_mut_ptr()) } == 0 {
+                break;
+            }
+        }
+        matches.sort_unstable();
+        Ok(matches)
+    }
+}

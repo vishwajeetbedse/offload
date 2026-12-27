@@ -7,6 +7,18 @@ license = "Apache-2.0"
 description = "Fast, safe, local-first read-only Windows disk inspector."
 readme = "README.md"
 
+[features]
+default = []
+# Opt-in live Windows OS adapters (HKCU\Environment, SHSetKnownFolderPath, ToolHelp).
+# Default builds stay fail-closed until disposable Windows VM verification passes.
+live-os = [
+    "windows-sys/Win32_System_Com",
+    "windows-sys/Win32_System_Diagnostics_ToolHelp",
+    "windows-sys/Win32_System_Registry",
+    "windows-sys/Win32_UI_Shell",
+    "windows-sys/Win32_UI_WindowsAndMessaging",
+]
+
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 rayon = "1.10"
