@@ -23,6 +23,7 @@ python -m offload drives --json
 # Scan a folder or drive (read-only) and show the 20 largest folders
 python -m offload scan C:\Users\You\Downloads
 python -m offload scan D:\ --top 20 --json
+python -m offload scan D:\ --no-hardlinks
 ```
 
 ## Five Risk Labels

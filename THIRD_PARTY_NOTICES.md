@@ -20,14 +20,16 @@ The following existing tools were reviewed strictly for public behavior, user-ex
 | WinDirStat | GPL | Disk-analysis UX concepts only | **No** |
 | BleachBit | GPL | Cleanup UX concepts only | **No** |
 
-## Current Dependencies (Milestone 0)
+## Current Dependencies (Milestone 1)
 
-**None.** Milestone 0 contains specification, design, and governance documentation only and introduces **zero** runtime or third-party code dependencies.
-
-## Dependency Ledger (Template for Milestone 1+)
-
-When Milestone 1 introduces `pyproject.toml` and dependencies, record each approved dependency here:
+- **Runtime dependencies:** **None** (Python 3.12+ standard library only).
+- **Development-only dependencies** (not bundled in Offload; installed via `pip install -e ".[dev]"`):
 
 | Package | Version | License | Source | Purpose | Bundled in Release? |
 | --- | --- | --- | --- | --- | --- |
-| _TBD in Milestone 1_ | — | — | — | — | — |
+| `mypy` | 2.5.0 | MIT | https://pypi.org/project/mypy/ | Static type checking | No |
+| `pytest` | 9.2.0 | MIT | https://pypi.org/project/pytest/ | Automated test runner | No |
+| `ruff` | 0.17.8 | MIT | https://pypi.org/project/ruff/ | Linting and formatting | No |
+| `setuptools` | >=70 (build-time) | MIT | https://pypi.org/project/setuptools/ | Build backend | No |
+
+Transitive dev dependencies installed in `.venv`: `ast-serialize`, `colorama`, `iniconfig`, `librt`, `mypy-extensions`, `packaging`, `pathspec`, `pluggy`, `pygments`, `typing-extensions` (dev-only, not runtime).
