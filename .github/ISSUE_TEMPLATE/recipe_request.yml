@@ -1,0 +1,44 @@
+name: Rule or migration recipe request
+description: Propose a deterministic classification rule or declarative TOML migration recipe
+title: "[Recipe/Rule]: "
+labels: ["recipe", "rule-request"]
+body:
+  - type: input
+    id: app_name
+    attributes:
+      label: Application or folder name
+      placeholder: "Cargo cache / Hugging Face cache"
+    validations:
+      required: true
+  - type: input
+    id: default_path
+    attributes:
+      label: Typical Windows path (use `<user>` instead of your username)
+      placeholder: "C:\\Users\\<user>\\.cache\\huggingface"
+    validations:
+      required: true
+  - type: dropdown
+    id: risk_label
+    attributes:
+      label: Suggested risk label
+      options:
+        - usually safe to remove
+        - safe with a catch
+        - remove by the official method
+        - do not touch
+        - unknown
+    validations:
+      required: true
+  - type: input
+    id: docs_url
+    attributes:
+      label: Official documentation URL (https://)
+      placeholder: "https://..."
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Official move/cleanup method and caveats
+    validations:
+      required: true
