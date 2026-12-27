@@ -8,7 +8,7 @@ Always-on instructions for all coding agents working in the **Offload** reposito
 
 - **Offload** is an original, local-first Windows tool (Apache-2.0) built from scratch with a **Rust** core engine (fast, safe, native Windows scanning and future moves), optional local **Python** agent/explainer layer (Ollama loopback only, SQLite FTS5 first), and declarative per-application recipes.
 - **Core requirement:** Scanning, reporting, risk labeling, and rule-based advice must work even with no model installed. Zero telemetry; nothing about user files leaves the device.
-- **Milestone gate:** We are at **Milestone 4 (Declarative Recipes & Staged Reversible Move Engine — dry-run/fixture-tested; live OS switch-over gated until VM verification)**. Do **not** implement Stage 7 deletion/cleanup, GUI, or installer until the maintainer approves moving to the next milestone.
+- **Milestone gate:** We are at **Milestone 5 (Confirmed, Link-Safe Cleanup Actions — fixture-tested; live OS switch-over and live deletion gated until Windows VM verification)**. Do **not** implement GUI or installer until the maintainer approves moving to the next milestone.
 - **`unsafe` boundary (Rust):** Keep all `unsafe` Win32 FFI isolated inside `src/win32.rs` with `// SAFETY:` comments. All other Rust modules must keep `#![forbid(unsafe_code)]`.
 
 ## Five Exact Risk Labels

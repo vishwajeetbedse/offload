@@ -1,4 +1,4 @@
-# Offload — Design (Rust Core + Optional Python Agent, Milestone 4)
+# Offload — Design (Rust Core + Optional Python Agent, Milestone 5)
 
 Short, grounded design for the current read-only CLI. Earlier Milestone 0 specs and the Python M1 baseline live in [docs/archive/](archive/).
 
@@ -15,7 +15,15 @@ Adds declarative migration recipes, crash-safe atomic JSON journaling, and the 7
 - `src/migrator.rs` (`#![forbid(unsafe_code)]`) — `PlatformAdapter` trait, deterministic `plan_sha256` (excluding ephemeral `tx_id`/`staging_dir`), dual-tree SHA-256 verification before switch-over, rollback error reporting (`RolledBack` vs `Failed`), ancestor reparse checks, extended-length path handling, and `logical_bytes` preflight sizing.
 - **Safety gate:** `PreviewSystemAdapter` fails closed before copying (`supports_live_switch_over() == false`) until live `HKCU\Environment` and `SHSetKnownFolderPath` adapters are validated in a disposable Windows VM. Stage 7 original removal is never performed in M4 (`AwaitingCleanupDecision`).
 - Note on `downloads.toml`: uses `"remove by the official method"` for the Known Folder API move recipe, while `rules.rs` labels `C:\Users\<user>\Downloads` `"safe with a catch"` during scanning (user files you often want to keep).
-- Out of scope right now: live OS switch-over, Stage 7 deletion/cleanup (M5), GUI (M6), installer (M7).
+## Milestone 5 Scope
+
+Adds confirmed, link-safe cleanup actions (`src/cleanup.rs`, `#![forbid(unsafe_code)]`, zero `remove_dir_all`) and `TxStage::CleanedUp` in `src/journal.rs`:
+- Hard-blocks OS/system/Program Files/drive/bare-user roots across all drive letters, UNC & device-namespace paths (`\\?\unc\`, `\\.\`, `\\?\globalroot\`, `\\?\volume{`), `progra~`/`window~` 8.3 segments, and `unknown`/`do not touch`/`remove by the official method` standalone paths.
+- Never follows junctions, symlinks, or cloud placeholders; bottom-up `fs::symlink_metadata` rechecks immediately before each `fs::remove_file`/`fs::remove_dir` abort cleanly on NTFS junction TOCTOU swaps.
+- Hard-link safe: counts only `n_links == 1` files toward `reclaimable_bytes` / `estimated_freed_bytes` via `win32::file_link_info`.
+- Stage 7 (`build_tx_cleanup_plan` / `cleanup-tx`): requires `TxStage::AwaitingCleanupDecision` and intact non-linked `target_dir` before allowing removal of `source_dir`, then marks `TxStage::CleanedUp`.
+- **Safety gate:** CLI `--execute` hardcodes `CleanupPolicy::LiveGated` (fails closed before opening journal for writes or deleting anything) until disposable Windows VM verification.
+- Out of scope right now: live OS switch-over/deletion, GUI (M6), installer (M7).
 
 ## Module Layout
 
