@@ -6,9 +6,10 @@ Always-on instructions for all coding agents working in the **Offload** reposito
 
 ## Project & Current Milestone
 
-- **Offload** is an original, local-first Windows tool (Apache-2.0) built from scratch with Python 3.12+, SQLite (FTS5 first), optional local Ollama (loopback only), and declarative per-application recipes.
+- **Offload** is an original, local-first Windows tool (Apache-2.0) built from scratch with a **Rust** core engine (fast, safe, native Windows scanning and future moves), optional local **Python** agent/explainer layer (Ollama loopback only, SQLite FTS5 first), and declarative per-application recipes.
 - **Core requirement:** Scanning, reporting, risk labeling, and rule-based advice must work even with no model installed. Zero telemetry; nothing about user files leaves the device.
 - **Milestone gate:** We are in **Milestone 1 (Read-Only Scanner & Drive Report)**. Do **not** implement moving, deleting, recipes, Ollama, RAG, GUI, or installer until the maintainer approves moving to the next milestone.
+- **`unsafe` boundary (Rust):** Keep all `unsafe` Win32 FFI isolated inside `src/win32.rs` with `// SAFETY:` comments. All other Rust modules must keep `#![forbid(unsafe_code)]`.
 
 ## Five Exact Risk Labels
 
@@ -47,7 +48,7 @@ Use only these exact labels when classifying items:
 
 ## Key Documentation
 
-- [README.md](README.md) — Overview, install, and CLI usage
-- [docs/design.md](docs/design.md) — Milestone 1 design and known limits
+- [README.md](README.md) — Overview, install, benchmarks, and CLI usage
+- [docs/design.md](docs/design.md) — Milestone 1 Rust design and known limits
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Prior art and dependency ledger
-- [docs/archive/](docs/archive/) — Earlier Milestone 0 specs (kept for reference)
+- [docs/archive/](docs/archive/) — Earlier Milestone 0 specs and archived Python M1 prototype

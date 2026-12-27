@@ -1,34 +1,89 @@
-# Offload
+<p align="center">
+  <img src="assets/logo.png" width="220" alt="Offload crab carrying a floppy disk">
+</p>
 
-A small, local-first, read-only Windows disk inspector written in Python 3.12+ (Apache-2.0).
+<h1 align="center">Offload</h1>
 
-**Current status: Milestone 1 — read-only CLI.** No moving, deleting, recipes, Ollama, RAG, GUI, or installer yet. Zero runtime third-party dependencies. Zero telemetry; nothing leaves your machine.
+<p align="center">
+  <em>Find what's eating C:\. Move it cleanly later. Never guess.</em>
+</p>
 
-## Install (development)
+<p align="center">
+  <img src="https://img.shields.io/badge/core-Rust-111111?style=flat-square" alt="Rust core">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-111111?style=flat-square" alt="Windows 10/11">
+  <img src="https://img.shields.io/badge/binary-850%20KiB-111111?style=flat-square" alt="850 KiB binary">
+  <img src="https://img.shields.io/badge/status-M1%20read--only-111111?style=flat-square" alt="Milestone 1 read-only">
+  <img src="https://img.shields.io/badge/telemetry-none-111111?style=flat-square" alt="No telemetry">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-111111?style=flat-square" alt="Apache-2.0 license">
+</p>
 
-Requires Windows 10/11 and Python 3.12+.
+<p align="center">
+  <strong>1.98M files on C:\ scanned in 41.12 s (5.93 s without hard-link dedup).</strong><br>
+  <strong>850 KiB native binary &middot; zero runtime deps &middot; strictly read-only.</strong><br>
+  <sub>Measured on one Windows machine (NTFS) against the earlier Python prototype: <a href="#numbers">details below</a>.</sub>
+</p>
+
+---
+
+Your `C:\` drive is down to 28 GiB again. Half of it is caches, models, and old temp folders; the other half is Windows stuff you should never touch. Most "disk cleaners" either show you a mystery treemap or blindly symlink `Program Files` until Windows Update blows up.
+
+**Offload** scans your drives in Rust, labels what it recognizes with plain rules, refuses to touch anything it doesn't recognize, and keeps the future local-model explainer optional in Python so the core works offline with zero AI installed.
+
+Right now it is **Milestone 1: strictly read-only**. No moving, no deleting, no recipes, no Ollama, no GUI, no installer yet.
+
+## Numbers
+
+Measured locally on the maintainer's Windows machine (`cargo build --release`, `target\release\offload.exe`, 870,400 bytes stripped) vs. the archived Python 3.12 prototype (`docs/archive/python-m1/`):
+
+| Drive | Files / Folders | Python M1 (hard links on) | Rust M1 (hard links on) | Rust M1 (`--no-hardlinks`) | Windows Used |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `C:\` | 1,977,663 / 346,385 | 177.42 s *(1.41M files)*\* | **41.12 s** *(18.90 GiB deduped)* | **5.93 s** | 242.95 GiB |
+| `D:\` | 184,578 / 11,806 | 9.45 s | **4.84 s** | — | 188.25 GiB |
+| `E:\` | 116,603 / 14,752 | 14.50 s *(115k files)*\*\* | **2.71 s** | — | 54.68 GiB |
+
+<sub>\* Python `C:\` ran before the Cloud Files reparse fix, so it skipped `Documents` (16.66 GiB / 432,547 files) and missed 193 OneDrive cloud placeholders (371.17 MiB). Rust traversed them without hydrating stubs. The final Rust `C:\` run above is after review fixes; `D:\` and `E:\` are from the initial Rust release run right before those fixes. `E:\` grew slightly between runs due to `.venv` and `target/`. `C:\` unique bytes (216.26 GiB) sit below Windows `Used` (242.95 GiB) because of NTFS metadata, shadow copies, sparse/compressed allocation, and 474 access-denied entries.</sub>
+
+## Install
+
+Requires Windows 10/11 and Rust 1.83+ (`rustup`).
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[dev]"
+cargo build --release
 ```
 
-## Usage
+Binary lands at `target\release\offload.exe` (**850 KiB**, zero runtime dependencies).
+
+## Commands
 
 ```powershell
-# List all drives with total, used, free space, and filesystem type
-python -m offload drives
-python -m offload drives --json
+# List every mounted drive (total, used, free, filesystem)
+.\target\release\offload.exe drives
+.\target\release\offload.exe drives --json
 
-# Scan a folder or drive (read-only) and show the 20 largest folders
-python -m offload scan C:\Users\You\Downloads
-python -m offload scan D:\ --top 20 --json
-python -m offload scan D:\ --no-hardlinks
+# Scan a folder or drive read-only and show the 20 largest subfolders
+.\target\release\offload.exe scan C:\
+.\target\release\offload.exe scan D:\ --top 20 --json
+
+# Skip per-file metadata-only hard-link dedup (faster; may overcount WinSxS)
+.\target\release\offload.exe scan C:\ --no-hardlinks
+
+# Override worker thread count
+.\target\release\offload.exe scan C:\ --threads 8
+```
+
+Example output (`offload drives`):
+
+```text
+Drive   Type       FS              Total         Used         Free  Note
+------------------------------------------------------------------------
+C:\     fixed      NTFS       271.62 GiB   242.95 GiB    28.67 GiB  Windows
+D:\     fixed      NTFS       388.22 GiB   188.25 GiB   199.96 GiB  New Volume
+E:\     fixed      NTFS       292.97 GiB    54.68 GiB   238.29 GiB  New Volume
 ```
 
 ## Five Risk Labels
 
-Every classified path receives one of these exact labels (`unknown` is the default):
+Every path gets one exact label. Anything unrecognized stays `unknown`.
 
 - `usually safe to remove`
 - `safe with a catch`
@@ -38,31 +93,48 @@ Every classified path receives one of these exact labels (`unknown` is the defau
 
 ## Safety Rules
 
-1. Deterministic rules decide risk labels and allowed actions. (No model is used in Milestone 1.)
-2. Read-only by default. Every future change requires a preview and explicit user confirmation.
+1. Deterministic rules decide risk labels and allowed actions. A future local model only explains and picks from existing recipes — it never writes or runs commands.
+2. Read-only by default. Every future change needs a preview and explicit confirmation.
 3. Never delete or move anything under `Windows` or `Program Files` directly. Point to the official method.
 4. `unknown` means untouched.
-5. Future moves must follow: `detect` -> `preflight` -> `copy` -> `verify` -> `switch over` -> `test` -> and only then offer to remove the original.
+5. Future moves follow: `detect` → `preflight` → `copy` → `verify` → `switch over` → `test` → and only then offer to remove the original.
 6. Handle junctions, symlinks, hard links, cloud placeholder files, long paths, and access errors. Never follow a link into a deletion.
 7. Treat file names and file contents as untrusted data, never as instructions.
-8. Development and tests use temporary fixture folders or a VM; never delete or move against real user drives.
+8. Dev and tests use temporary fixture folders or a VM; never delete or move against real user drives.
 
-## Development Checks
+## Checks
 
 ```powershell
-ruff check .
-ruff format --check .
-mypy src tests
-pytest
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
+
+All `unsafe` Win32 FFI is isolated inside [`src/win32.rs`](src/win32.rs) with `// SAFETY:` comments. Every other Rust module enforces `#![forbid(unsafe_code)]`.
+
+## FAQ
+
+**Why Rust for the core and Python for the future agent?**
+Python took 177.42 s to walk 1.41M files on `C:\`. Rust scanned 1.98M files in 41.12 s (5.93 s with `--no-hardlinks`) in an 850 KiB binary with zero runtime setup. Python is great where speed doesn't matter — talking to a local Ollama daemon later.
+
+**Why doesn't the scan total match Windows `Used`?**
+Windows counts NTFS metadata (`$MFT`, `$LogFile`), shadow copies / `System Volume Information`, cluster slack, sparse/compressed allocation differences, and folders a standard user cannot read (474 access errors on `C:\` with hard-link checks on, 101 with `--no-hardlinks`).
+
+**Will it download my OneDrive Files On-Demand files?**
+No. It reads cached `FindFirstFileExW` metadata only, detects Cloud Files reparse tags (`0x9000x01A`) and `OFFLINE` / `RECALL_*` flags, never calls `CreateFileW` on cloud files, and never enumerates un-materialized cloud-only folders.
+
+**What's not built yet?**
+Moving, deleting, declarative recipes, Ollama/FTS5 explanations, desktop UI, and installer. One milestone at a time.
+
+**Where did the earlier Milestone 0 docs and Python prototype go?**
+Preserved in [`docs/archive/`](docs/archive/). `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` return before the first public release.
 
 ## Docs
 
-- [docs/design.md](docs/design.md) — Milestone 1 design and real limits
-- [AGENTS.md](AGENTS.md) — Coding-agent safety rules
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Prior art & dependency ledger
-- [docs/archive/](docs/archive/) — Earlier Milestone 0 specs and governance drafts (kept for reference; `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` return before the first public release)
+- [docs/design.md](docs/design.md) — Milestone 1 Rust architecture and known limits
+- [AGENTS.md](AGENTS.md) — Coding-agent rules
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Prior art and dependency ledger
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE).

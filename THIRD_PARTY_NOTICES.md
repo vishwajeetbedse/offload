@@ -6,7 +6,7 @@ Offload is an original open-source project licensed under the **Apache License, 
 
 1. **Apache-2.0 compatibility:** All bundled or runtime third-party code dependencies must use licenses compatible with Apache-2.0.
 2. **No incompatible copyleft code:** GPL-licensed or otherwise incompatible code must **never** be copied, translated, or adapted into this repository.
-3. **Mandatory tracking:** Every third-party runtime, build, or documentation dependency introduced in Milestone 1+ must be recorded in this file with its exact name, version, license, and upstream source, and verified by Windows CI license checks.
+3. **Mandatory tracking:** Every third-party runtime, build, or documentation dependency must be recorded in this file with its name, version, license, and upstream source.
 
 ## Studied Prior Art (No Code Copied)
 
@@ -20,16 +20,21 @@ The following existing tools were reviewed strictly for public behavior, user-ex
 | WinDirStat | GPL | Disk-analysis UX concepts only | **No** |
 | BleachBit | GPL | Cleanup UX concepts only | **No** |
 
-## Current Dependencies (Milestone 1)
+## Current Direct Dependencies — Rust Core (Milestone 1)
 
-- **Runtime dependencies:** **None** (Python 3.12+ standard library only).
-- **Development-only dependencies** (not bundled in Offload; installed via `pip install -e ".[dev]"`):
-
-| Package | Version | License | Source | Purpose | Bundled in Release? |
+| Crate | Locked Version | License | Source | Purpose | Bundled in Binary? |
 | --- | --- | --- | --- | --- | --- |
-| `mypy` | 2.5.0 | MIT | https://pypi.org/project/mypy/ | Static type checking | No |
-| `pytest` | 9.2.0 | MIT | https://pypi.org/project/pytest/ | Automated test runner | No |
-| `ruff` | 0.17.8 | MIT | https://pypi.org/project/ruff/ | Linting and formatting | No |
-| `setuptools` | >=70 (build-time) | MIT | https://pypi.org/project/setuptools/ | Build backend | No |
+| `clap` | 4.6.10 | MIT OR Apache-2.0 | https://crates.io/crates/clap | CLI argument parsing | Yes |
+| `rayon` | 1.12.0 | MIT OR Apache-2.0 | https://crates.io/crates/rayon | Parallel directory traversal | Yes |
+| `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT | https://crates.io/crates/rustc-hash | Fast integer set for hard-link dedup | Yes |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | https://crates.io/crates/serde | JSON serialization derive | Yes |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | https://crates.io/crates/serde_json | `--json` output | Yes |
+| `windows-sys` | 0.59.0 (direct), 0.101.0 (transitive) | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys | Win32 metadata/drive APIs | Yes |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | https://crates.io/crates/tempfile | Isolated temp fixture tests | No (dev-only) |
 
-Transitive dev dependencies installed in `.venv`: `ast-serialize`, `colorama`, `iniconfig`, `librt`, `mypy-extensions`, `packaging`, `pathspec`, `pluggy`, `pygments`, `typing-extensions` (dev-only, not runtime).
+All transitive dependencies are locked in `Cargo.lock`.
+
+## Archived Python M1 Prototype (`docs/archive/python-m1/`)
+
+- **Runtime dependencies:** None (Python 3.12+ stdlib only).
+- **Dev-only dependencies:** `mypy` 2.5.0 (MIT), `pytest` 9.2.0 (MIT), `ruff` 0.17.8 (MIT), `setuptools` >=70 (MIT).
