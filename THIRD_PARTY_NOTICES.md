@@ -20,7 +20,9 @@ The following existing tools were reviewed strictly for public behavior, user-ex
 | WinDirStat | GPL | Disk-analysis UX concepts only | **No** |
 | BleachBit | GPL | Cleanup UX concepts only | **No** |
 
-## Current Direct Dependencies — Rust Core (Milestone 1)
+## Current Direct Dependencies — Rust Core
+
+All 56 locked crates (direct and transitive) checked via `cargo metadata` use permissive licenses (no GPL/copyleft or missing licenses).
 
 | Crate | Locked Version | License | Source | Purpose | Bundled in Binary? |
 | --- | --- | --- | --- | --- | --- |

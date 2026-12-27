@@ -16,11 +16,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Rust format, clippy & tests
+      - name: Rust format, clippy, tests & release build
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+          cargo build --release
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5

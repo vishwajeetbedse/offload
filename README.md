@@ -132,7 +132,7 @@ All `unsafe` Win32 FFI is isolated inside [`src/win32.rs`](src/win32.rs) with `/
 ## FAQ
 
 **Why Rust for the core and Python for the future agent?**
-Python took 177.42 s to walk 1.41M files on `C:\`. Rust scanned 1.98M files in 41.12 s (5.93 s with `--no-hardlinks`) in an 850 KiB binary with zero runtime setup. Python is great where speed doesn't matter — talking to a local Ollama daemon later.
+Python took 177.42 s to walk 1.41M files on `C:\`. Rust scanned 1.98M files in 43.43 s (9.22 s with `--no-hardlinks`) in a 1,005 KiB binary with zero runtime setup. Python is great where speed doesn't matter — talking to a local Ollama daemon.
 
 **Why doesn't the scan total match Windows `Used`?**
 Windows counts NTFS metadata (`$MFT`, `$LogFile`), shadow copies / `System Volume Information`, cluster slack, sparse/compressed allocation differences, and folders a standard user cannot read (474 access errors on `C:\` with hard-link checks on, 101 with `--no-hardlinks`).
