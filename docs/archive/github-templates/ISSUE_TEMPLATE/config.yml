@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/<owner>/<repo>/blob/main/SECURITY.md
+    about: Do NOT open public issues for security vulnerabilities. Follow the private reporting instructions in SECURITY.md (replace <owner>/<repo> once repository slug is confirmed).
+  - name: Safety Rules & Architecture Docs
+    url: https://github.com/<owner>/<repo>/blob/main/docs/requirements.md
+    about: Review Offload's requirements, 8 safety rules, and risk labels before filing an issue (replace <owner>/<repo> once repository slug is confirmed).

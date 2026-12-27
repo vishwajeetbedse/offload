@@ -1,0 +1,104 @@
+name: Recipe request
+description: Propose a new declarative, official-method migration recipe
+title: "[Recipe]: "
+labels: ["recipe", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Offload recipes are **declarative** and may only use **official, supported move methods** (see `docs/recipe-format.md`).
+
+        Recipes must **not** contain arbitrary shell commands/scripts and must **never** target `Windows`, `Program Files`, or `Program Files (x86)` directly.
+
+        Please do **not** include personal usernames or sensitive file lists.
+
+  - type: input
+    id: app_name
+    attributes:
+      label: Application or folder name
+      placeholder: "e.g., Ollama Models, pip cache, Windows Downloads"
+    validations:
+      required: true
+
+  - type: input
+    id: official_docs_url
+    attributes:
+      label: Official supported move method URL
+      description: Link to authoritative vendor or Microsoft `https://` documentation explaining the supported method.
+      placeholder: "https://..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: method_summary
+    attributes:
+      label: Summary of the official move method
+      description: e.g., environment variable, app config key, or Windows Known Folder API.
+    validations:
+      required: true
+
+  - type: input
+    id: typical_location
+    attributes:
+      label: Typical default location (generic placeholder)
+      description: Use placeholders like `%USERPROFILE%` or `%LOCALAPPDATA%` — no personal usernames.
+      placeholder: "%LOCALAPPDATA%\\ExampleApp\\Cache"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: requires_elevation
+    attributes:
+      label: Does this method require administrator elevation?
+      options:
+        - "No"
+        - "Yes"
+        - "Depends on scope (user vs machine)"
+        - "Unknown"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reversible
+    attributes:
+      label: Is this method reversible?
+      options:
+        - "Yes (fully reversible before original cleanup)"
+        - "Partially reversible"
+        - "No"
+        - "Unknown"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: suggested_risk_label
+    attributes:
+      label: Suggested risk label (optional)
+      options:
+        - "unknown (let maintainers decide)"
+        - "usually safe to remove"
+        - "safe with a catch"
+        - "remove by the official method"
+        - "do not touch"
+    validations:
+      required: false
+
+  - type: textarea
+    id: caveats
+    attributes:
+      label: Known caveats / risks
+      description: e.g., app must be closed, shell/app restart required, SSD recommended, index rebuild needed.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: policy_checks
+    attributes:
+      label: Recipe safety requirements
+      options:
+        - label: This uses an official supported method (not a direct move/delete inside `Windows` or `Program Files`).
+          required: true
+        - label: This does not require arbitrary shell commands or embedded scripts.
+          required: true
+        - label: I removed personal usernames and sensitive paths from this request.
+          required: true

@@ -1,0 +1,114 @@
+name: Bug report
+description: Report unexpected behavior, scan errors, or safety issues (do NOT report security vulnerabilities here)
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **Offload**!
+
+        **Privacy reminder:** Never upload sensitive file lists, personal usernames, full directory trees, secrets, or personal file contents. Replace your username with `<user>` in any pasted paths or logs.
+
+        **Security vulnerabilities:** Do **not** open a public issue. Use the private reporting process in `SECURITY.md`.
+
+  - type: input
+    id: offload_version
+    attributes:
+      label: Offload version
+      description: Output of version command or installer version (e.g., `0.1.0`).
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows version and build
+      description: Run `winver` (e.g., Windows 11 23H2 build 22631, Windows 10 22H2 build 19045).
+      placeholder: "Windows 11 23H2 (22631)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operation_mode
+    attributes:
+      label: Operation mode
+      description: Was Offload running a read-only scan or a write/migration step?
+      options:
+        - Read-only scan / report
+        - Migration preview (dry-run / read-only)
+        - Migration execution (write / move / switch-over)
+        - Rollback / undo
+        - Cleanup original (opt-in delete)
+        - Installer / uninstaller
+        - Explainer (Ollama / FTS5)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ollama_status
+    attributes:
+      label: Ollama status
+      options:
+        - Not installed
+        - Installed, not running
+        - Running
+        - Unknown
+    validations:
+      required: false
+
+  - type: input
+    id: recipe_id
+    attributes:
+      label: Recipe ID (if applicable)
+      description: e.g., `windows-known-folder-downloads`, `pip-cache`, `ollama-models`.
+      placeholder: "N/A"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including any unexpected risk label or failure stage.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to reproduce (ideally using synthetic fixture folders).
+      placeholder: |
+        1. Create a temporary fixture folder...
+        2. Run `...`
+        3. Observe `...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: sanitized_logs
+    attributes:
+      label: Sanitized logs / error message (optional)
+      description: Remove usernames, personal paths, and file contents before pasting.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: Safety & privacy check
+      options:
+        - label: I removed personal usernames, sensitive file lists, secrets, and file contents from this report.
+          required: true
+        - label: This is not a security vulnerability (security issues belong in `SECURITY.md`).
+          required: true

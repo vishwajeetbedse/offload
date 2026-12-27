@@ -1,0 +1,72 @@
+name: Feature request
+description: Suggest an enhancement, UX improvement, or documentation update for Offload
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to **Offload**!
+
+        Please keep in mind that Offload is **local-first**, **read-only by default**, **zero-telemetry**, and must work with **zero LLM installed**.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What problem or frustration are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the feature or workflow you'd like to see.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: safety_impact
+    attributes:
+      label: Does this feature modify user files or system settings?
+      options:
+        - No (read-only / display / docs only)
+        - Yes (requires preview, explicit confirmation, and rollback plan)
+        - Unsure
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you considered?
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Scanner / NTFS edge cases
+        - Risk labeler / rules
+        - CLI UX
+        - Recipe engine / migration safety
+        - Local explainer (Ollama / FTS5)
+        - Desktop UI
+        - Packaging / installer
+        - Documentation
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution (optional)
+      options:
+        - label: I'm willing to help test this in a temporary fixture folder or disposable Windows VM.
+          required: false
+        - label: I'm interested in submitting a PR for this.
+          required: false
