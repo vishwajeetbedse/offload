@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use serde::Serialize;
 
 use crate::drives::DriveInfo;
-use crate::rules::{classify_path, normalize_for_match, ActionKind};
+use crate::rules::{lookup_rule, normalize_for_match, ActionKind, Classification, Classifier};
 use crate::scanner::FolderSummary;
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,6 +90,22 @@ struct MatchedItem<'a> {
     method: Option<&'static str>,
 }
 
+impl MatchedItem<'_> {
+    fn into_recommendation(self) -> Recommendation {
+        Recommendation {
+            path: self.folder.path.clone(),
+            unique_bytes: self.folder.unique_bytes,
+            logical_bytes: self.folder.logical_bytes,
+            file_count: self.folder.file_count,
+            risk_label: self.label,
+            rule_id: self.rule_id,
+            action_kind: self.action_kind,
+            reason: self.reason,
+            method: self.method,
+        }
+    }
+}
+
 fn dedup_bucket<'a>(mut items: Vec<MatchedItem<'a>>) -> Vec<MatchedItem<'a>> {
     items.sort_by(|a, b| {
         a.norm_path
@@ -120,17 +136,29 @@ pub fn build_recommendations(
     matched_folders: &[FolderSummary],
     drives: &[DriveInfo],
     top: usize,
+    show_all: bool,
 ) -> RecommendationReport {
     let suggested = pick_target_drive(scan_root, drives);
     let suggested_target_drive = suggested.as_ref().map(|(mount, _)| mount.clone());
     let suggested_target_free_bytes = suggested.map(|(_, free)| free);
+    let classifier = Classifier::from_env();
 
     let mut reclaimable = Vec::new();
     let mut official = Vec::new();
     let mut protected = Vec::new();
 
     for folder in matched_folders {
-        let cls = classify_path(&folder.path);
+        let cls = folder
+            .rule_id
+            .and_then(lookup_rule)
+            .map(|spec| Classification {
+                label: spec.label,
+                rule_id: Some(spec.rule_id),
+                reason: spec.reason,
+                action_kind: spec.action_kind,
+                method: spec.method,
+            })
+            .unwrap_or_else(|| classifier.classify(&folder.path));
         let Some(rule_id) = cls.rule_id else {
             continue;
         };
@@ -163,47 +191,21 @@ pub fn build_recommendations(
         } else if item.label == "safe with a catch" {
             safe_with_catch_bytes = safe_with_catch_bytes.saturating_add(item.folder.unique_bytes);
         }
-        recommendations.push(Recommendation {
-            path: item.folder.path.clone(),
-            unique_bytes: item.folder.unique_bytes,
-            logical_bytes: item.folder.logical_bytes,
-            file_count: item.folder.file_count,
-            risk_label: item.label,
-            rule_id: item.rule_id,
-            action_kind: item.action_kind,
-            reason: item.reason,
-            method: item.method,
-        });
+        recommendations.push(item.into_recommendation());
     }
 
     for item in dedup_bucket(official) {
         official_method_bytes = official_method_bytes.saturating_add(item.folder.unique_bytes);
-        recommendations.push(Recommendation {
-            path: item.folder.path.clone(),
-            unique_bytes: item.folder.unique_bytes,
-            logical_bytes: item.folder.logical_bytes,
-            file_count: item.folder.file_count,
-            risk_label: item.label,
-            rule_id: item.rule_id,
-            action_kind: item.action_kind,
-            reason: item.reason,
-            method: item.method,
-        });
+        if show_all {
+            recommendations.push(item.into_recommendation());
+        }
     }
 
     for item in dedup_bucket(protected) {
         protected_bytes = protected_bytes.saturating_add(item.folder.unique_bytes);
-        recommendations.push(Recommendation {
-            path: item.folder.path.clone(),
-            unique_bytes: item.folder.unique_bytes,
-            logical_bytes: item.folder.logical_bytes,
-            file_count: item.folder.file_count,
-            risk_label: item.label,
-            rule_id: item.rule_id,
-            action_kind: item.action_kind,
-            reason: item.reason,
-            method: item.method,
-        });
+        if show_all {
+            recommendations.push(item.into_recommendation());
+        }
     }
 
     recommendations.sort_by(|a, b| {
@@ -287,6 +289,22 @@ mod tests {
         }
     }
 
+    fn folder_with_rule(
+        path: &str,
+        unique_bytes: u64,
+        risk_label: &'static str,
+        rule_id: Option<&'static str>,
+    ) -> FolderSummary {
+        FolderSummary {
+            path: path.to_string(),
+            logical_bytes: unique_bytes,
+            unique_bytes,
+            file_count: 1,
+            risk_label,
+            rule_id,
+        }
+    }
+
     #[test]
     fn pick_target_drive_filters_source_and_ineligible() {
         let drives = vec![
@@ -311,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn build_recommendations_dedups_per_bucket_and_keeps_full_totals() {
+    fn build_recommendations_dedups_per_bucket_and_respects_show_all() {
         let drives = vec![
             drive(r"C:\", "fixed", Some("NTFS"), Some(100), None),
             drive(r"D:\", "fixed", Some("NTFS"), Some(5_000), None),
@@ -320,6 +338,12 @@ mod tests {
             folder(r"C:\Users\alice\AppData\Local\Temp", 1_000),
             folder(r"C:\Users\alice\AppData\Local\Temp\sub", 400),
             folder(r"C:\Users\alice\Downloads", 2_000),
+            folder_with_rule(
+                r"D:\src\offload\target",
+                3_000,
+                "safe with a catch",
+                Some("dev-cargo-target"),
+            ),
             folder(r"C:\Windows", 10_000),
             folder(r"C:\Windows\Logs", 1_500),
             folder(r"C:\Windows\System32", 6_000),
@@ -327,16 +351,32 @@ mod tests {
             folder(r"D:\UnknownWork", 99_000),
         ];
 
-        let report = build_recommendations(r"C:\", &matched, &drives, 1);
-        assert!(report.dry_run);
-        assert_eq!(report.suggested_target_drive.as_deref(), Some(r"D:\"));
-        assert_eq!(report.suggested_target_free_bytes, Some(5_000));
-        assert_eq!(report.usually_safe_bytes, 1_000);
-        assert_eq!(report.safe_with_catch_bytes, 2_000);
-        assert_eq!(report.official_method_bytes, 10_000);
-        assert_eq!(report.protected_bytes, 6_000);
-        assert_eq!(report.recommendations.len(), 1);
-        assert_eq!(report.recommendations[0].path, r"C:\Windows");
+        // Default (show_all = false): hides OfficialMethod/Protected, keeps all totals,
+        // and passes contextual dev-cargo-target through lookup_rule.
+        let actionable = build_recommendations(r"C:\", &matched, &drives, 10, false);
+        assert!(actionable.dry_run);
+        assert_eq!(actionable.suggested_target_drive.as_deref(), Some(r"D:\"));
+        assert_eq!(actionable.suggested_target_free_bytes, Some(5_000));
+        assert_eq!(actionable.usually_safe_bytes, 1_000);
+        assert_eq!(actionable.safe_with_catch_bytes, 5_000);
+        assert_eq!(actionable.official_method_bytes, 10_000);
+        assert_eq!(actionable.protected_bytes, 6_000);
+        assert_eq!(actionable.recommendations.len(), 3);
+        assert!(actionable
+            .recommendations
+            .iter()
+            .all(|r| matches!(r.action_kind, ActionKind::Cleanable | ActionKind::Movable)));
+        assert_eq!(actionable.recommendations[0].path, r"D:\src\offload\target");
+        assert_eq!(actionable.recommendations[0].rule_id, "dev-cargo-target");
+
+        // show_all = true with top = 1: includes OfficialMethod/Protected before truncating.
+        let all = build_recommendations(r"C:\", &matched, &drives, 1, true);
+        assert_eq!(all.usually_safe_bytes, 1_000);
+        assert_eq!(all.safe_with_catch_bytes, 5_000);
+        assert_eq!(all.official_method_bytes, 10_000);
+        assert_eq!(all.protected_bytes, 6_000);
+        assert_eq!(all.recommendations.len(), 1);
+        assert_eq!(all.recommendations[0].path, r"C:\Windows");
     }
 
     #[test]

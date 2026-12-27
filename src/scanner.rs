@@ -2,7 +2,7 @@
 
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -86,6 +86,7 @@ pub struct ScanOptions {
     pub max_errors: usize,
     pub collapse: bool,
     pub collect_matches: bool,
+    pub show_progress: bool,
 }
 
 impl Default for ScanOptions {
@@ -97,6 +98,7 @@ impl Default for ScanOptions {
             max_errors: 1000,
             collapse: false,
             collect_matches: false,
+            show_progress: false,
         }
     }
 }
@@ -158,6 +160,7 @@ pub fn classify_reparse(attributes: u32, reparse_tag: u32) -> Option<ReparseKind
 struct DirNode {
     path_display: String,
     parent: Option<usize>,
+    is_cargo_target: bool,
     own_logical: u64,
     own_unique: u64,
     own_files: u64,
@@ -177,6 +180,7 @@ struct SharedState {
     errors: Mutex<Vec<ScanError>>,
     max_errors: usize,
     check_hardlinks: bool,
+    dir_count: AtomicU64,
     file_count: AtomicU64,
     logical_bytes: AtomicU64,
     local_bytes: AtomicU64,
@@ -218,34 +222,19 @@ fn join_ext(dir_ext: &str, name: &str) -> String {
 }
 
 #[cfg(windows)]
-fn scan_dir_worker<'scope>(
-    scope: &rayon::Scope<'scope>,
-    ext_dir: String,
-    parent: Option<usize>,
-    shared: &'scope SharedState,
-) {
-    // Allocate `my_id` BEFORE spawning any child so `child_id > parent_id` always holds.
-    let path_display = strip_extended_path(&ext_dir);
-    let my_id = {
-        let mut nodes = shared.nodes.lock().unwrap_or_else(|p| p.into_inner());
-        let id = nodes.len();
-        nodes.push(DirNode {
-            path_display,
-            parent,
-            own_logical: 0,
-            own_unique: 0,
-            own_files: 0,
-        });
-        id
-    };
-
-    let entries = match crate::win32::read_dir_basic(&ext_dir) {
-        Ok(e) => e,
-        Err(err) => {
-            shared.record_error(&ext_dir, &err);
-            return;
-        }
-    };
+fn process_dir_entries<F>(
+    ext_dir: &str,
+    my_id: usize,
+    entries: Vec<crate::win32::RawDirEntry>,
+    shared: &SharedState,
+    link_info_fn: F,
+) -> Vec<(String, bool)>
+where
+    F: Fn(&str) -> io::Result<crate::win32::FileLinkInfo>,
+{
+    let has_cargo_toml = entries
+        .iter()
+        .any(|e| !e.is_dir && e.name.eq_ignore_ascii_case("Cargo.toml"));
 
     let mut own_logical = 0u64;
     let mut own_unique = 0u64;
@@ -256,7 +245,7 @@ fn scan_dir_worker<'scope>(
     let mut junc_count = 0u64;
     let mut sym_count = 0u64;
     let mut other_count = 0u64;
-    let mut subdirs: Vec<String> = Vec::new();
+    let mut subdirs: Vec<(String, bool)> = Vec::new();
     let mut local_hardlinks: Vec<HardlinkCandidate> = Vec::new();
 
     for entry in entries {
@@ -274,13 +263,14 @@ fn scan_dir_worker<'scope>(
             }
         }
 
-        let child_ext = join_ext(&ext_dir, &entry.name);
+        let child_ext = join_ext(ext_dir, &entry.name);
         if entry.is_dir {
             // Do not enumerate un-materialized cloud-only directories.
             if is_cloud_placeholder(entry.attributes) {
                 cloud_count += 1;
             } else {
-                subdirs.push(child_ext);
+                let is_target = has_cargo_toml && entry.name.eq_ignore_ascii_case("target");
+                subdirs.push((child_ext, is_target));
             }
             continue;
         }
@@ -297,7 +287,7 @@ fn scan_dir_worker<'scope>(
         }
 
         if shared.check_hardlinks && !is_cloud_reparse {
-            match crate::win32::file_link_info(&child_ext) {
+            match link_info_fn(&child_ext) {
                 Ok(info) => {
                     if info.n_links > 1 && info.file_id != 0 {
                         local_hardlinks.push(HardlinkCandidate {
@@ -363,8 +353,83 @@ fn scan_dir_worker<'scope>(
             .fetch_add(other_count, Ordering::Relaxed);
     }
 
-    for sub in subdirs {
-        scope.spawn(move |s| scan_dir_worker(s, sub, Some(my_id), shared));
+    subdirs
+}
+
+#[cfg(windows)]
+fn scan_dir_worker<'scope>(
+    scope: &rayon::Scope<'scope>,
+    ext_dir: String,
+    parent: Option<usize>,
+    is_cargo_target: bool,
+    shared: &'scope SharedState,
+) {
+    // Allocate `my_id` BEFORE spawning any child so `child_id > parent_id` always holds.
+    let path_display = strip_extended_path(&ext_dir);
+    let my_id = {
+        let mut nodes = shared.nodes.lock().unwrap_or_else(|p| p.into_inner());
+        let id = nodes.len();
+        nodes.push(DirNode {
+            path_display,
+            parent,
+            is_cargo_target,
+            own_logical: 0,
+            own_unique: 0,
+            own_files: 0,
+        });
+        id
+    };
+    shared.dir_count.fetch_add(1, Ordering::Relaxed);
+
+    let entries = match crate::win32::read_dir_basic(&ext_dir) {
+        Ok(e) => e,
+        Err(err) => {
+            shared.record_error(&ext_dir, &err);
+            return;
+        }
+    };
+
+    let subdirs = process_dir_entries(
+        &ext_dir,
+        my_id,
+        entries,
+        shared,
+        crate::win32::file_link_info,
+    );
+
+    for (sub, child_is_cargo_target) in subdirs {
+        scope.spawn(move |s| scan_dir_worker(s, sub, Some(my_id), child_is_cargo_target, shared));
+    }
+}
+
+#[cfg(windows)]
+fn classify_node(
+    path: &str,
+    is_cargo_target: bool,
+    classify_fn: &dyn Fn(&str) -> Classification,
+) -> Classification {
+    let cls = classify_fn(path);
+    if is_cargo_target && cls.action_kind == ActionKind::Unknown {
+        if let Some(spec) = crate::rules::lookup_rule("dev-cargo-target") {
+            return Classification {
+                label: spec.label,
+                rule_id: Some(spec.rule_id),
+                reason: spec.reason,
+                action_kind: spec.action_kind,
+                method: spec.method,
+            };
+        }
+    }
+    cls
+}
+
+#[cfg(windows)]
+struct DoneGuard<'a>(&'a AtomicBool);
+
+#[cfg(windows)]
+impl Drop for DoneGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
     }
 }
 
@@ -388,6 +453,7 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
         errors: Mutex::new(Vec::new()),
         max_errors: options.max_errors,
         check_hardlinks: options.check_hardlinks,
+        dir_count: AtomicU64::new(0),
         file_count: AtomicU64::new(0),
         logical_bytes: AtomicU64::new(0),
         local_bytes: AtomicU64::new(0),
@@ -399,15 +465,55 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
         error_count: AtomicU64::new(0),
     };
 
-    if let Some(threads) = options.threads {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads.max(1))
-            .build()
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        pool.scope(|s| scan_dir_worker(s, root_ext.clone(), None, &shared));
+    let custom_pool = if let Some(threads) = options.threads {
+        Some(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads.max(1))
+                .build()
+                .map_err(|e| io::Error::other(e.to_string()))?,
+        )
     } else {
-        rayon::scope(|s| scan_dir_worker(s, root_ext.clone(), None, &shared));
-    }
+        None
+    };
+
+    let done = AtomicBool::new(false);
+    std::thread::scope(|t| {
+        let progress_handle = options.show_progress.then(|| {
+            t.spawn(|| {
+                use std::io::Write;
+                let mut stderr = io::stderr();
+                let mut max_len = 0usize;
+                while !done.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    if done.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let files = shared.file_count.load(Ordering::Relaxed);
+                    let dirs = shared.dir_count.load(Ordering::Relaxed);
+                    let line = format!("Scanning... {files} files / {dirs} folders");
+                    max_len = max_len.max(line.len());
+                    let _ = write!(stderr, "\r{line}");
+                    let _ = stderr.flush();
+                }
+                if max_len > 0 {
+                    let _ = write!(stderr, "\r{}\r", " ".repeat(max_len));
+                    let _ = stderr.flush();
+                }
+            })
+        });
+        let _guard = DoneGuard(&done);
+
+        if let Some(pool) = &custom_pool {
+            pool.scope(|s| scan_dir_worker(s, root_ext.clone(), None, false, &shared));
+        } else {
+            rayon::scope(|s| scan_dir_worker(s, root_ext.clone(), None, false, &shared));
+        }
+
+        done.store(true, Ordering::Relaxed);
+        if let Some(handle) = progress_handle {
+            let _ = handle.join();
+        }
+    });
 
     let mut nodes = shared.nodes.into_inner().unwrap_or_else(|p| p.into_inner());
     let mut hardlinks = shared
@@ -485,7 +591,7 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
             .take(collapse_limit)
             .map(|&i| {
                 let path = nodes[i].path_display.clone();
-                let cls = classify_fn(&path);
+                let cls = classify_node(&path, nodes[i].is_cargo_target, classify_fn);
                 FolderSummary {
                     path,
                     logical_bytes: incl_logical[i],
@@ -518,7 +624,9 @@ pub fn scan_path(root: &str, options: &ScanOptions) -> io::Result<ScanResult> {
             let cls = if i == 0 {
                 root_cls.clone()
             } else {
-                classifier.classify(&nodes[i].path_display)
+                classify_node(&nodes[i].path_display, nodes[i].is_cargo_target, &|p| {
+                    classifier.classify(p)
+                })
             };
             let bucket_bit = match cls.action_kind {
                 ActionKind::Cleanable | ActionKind::Movable => BUCKET_RECLAIMABLE,
@@ -590,4 +698,171 @@ pub fn scan_path(_root: &str, _options: &ScanOptions) -> io::Result<ScanResult> 
         io::ErrorKind::Unsupported,
         "Offload scanner currently targets Windows only.",
     ))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    fn make_shared(max_errors: usize, check_hardlinks: bool) -> SharedState {
+        let nodes = vec![DirNode {
+            path_display: r"C:\Fixture".to_string(),
+            parent: None,
+            is_cargo_target: false,
+            own_logical: 0,
+            own_unique: 0,
+            own_files: 0,
+        }];
+        SharedState {
+            nodes: Mutex::new(nodes),
+            hardlinks: Mutex::new(Vec::new()),
+            errors: Mutex::new(Vec::new()),
+            max_errors,
+            check_hardlinks,
+            dir_count: AtomicU64::new(1),
+            file_count: AtomicU64::new(0),
+            logical_bytes: AtomicU64::new(0),
+            local_bytes: AtomicU64::new(0),
+            cloud_placeholder_count: AtomicU64::new(0),
+            cloud_placeholder_bytes: AtomicU64::new(0),
+            junction_count: AtomicU64::new(0),
+            symlink_count: AtomicU64::new(0),
+            other_reparse_count: AtomicU64::new(0),
+            error_count: AtomicU64::new(0),
+        }
+    }
+
+    fn raw_file(
+        name: &str,
+        size: u64,
+        attributes: u32,
+        reparse_tag: u32,
+    ) -> crate::win32::RawDirEntry {
+        crate::win32::RawDirEntry {
+            name: name.to_string(),
+            is_dir: false,
+            size,
+            attributes,
+            reparse_tag,
+        }
+    }
+
+    fn raw_dir(name: &str, attributes: u32, reparse_tag: u32) -> crate::win32::RawDirEntry {
+        crate::win32::RawDirEntry {
+            name: name.to_string(),
+            is_dir: true,
+            size: 0,
+            attributes,
+            reparse_tag,
+        }
+    }
+
+    #[test]
+    fn max_errors_truncates_samples_while_counting_all() {
+        let shared = make_shared(2, true);
+        let entries = (0..5)
+            .map(|i| raw_file(&format!("f{i}.bin"), 10, 0, 0))
+            .collect();
+        process_dir_entries(r"\\?\C:\Fixture", 0, entries, &shared, |_| {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
+        });
+
+        let error_count = shared.error_count.load(Ordering::Relaxed);
+        let errors = shared.errors.into_inner().unwrap();
+        assert_eq!(error_count, 5);
+        assert_eq!(errors.len(), 2);
+        assert!(error_count > errors.len() as u64);
+    }
+
+    #[test]
+    fn link_info_error_records_error_and_keeps_file_totals() {
+        let shared = make_shared(10, true);
+        let entries = vec![raw_file("locked.bin", 1234, 0, 0)];
+        process_dir_entries(r"\\?\C:\Fixture", 0, entries, &shared, |_| {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"))
+        });
+
+        assert_eq!(shared.error_count.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.file_count.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.logical_bytes.load(Ordering::Relaxed), 1234);
+        assert_eq!(shared.local_bytes.load(Ordering::Relaxed), 1234);
+        let nodes = shared.nodes.into_inner().unwrap();
+        assert_eq!(nodes[0].own_unique, 1234);
+    }
+
+    #[test]
+    fn cloud_placeholders_and_cloud_reparse_never_invoke_link_info_and_cloud_dir_not_descended() {
+        let shared = make_shared(10, true);
+        let link_calls = AtomicUsize::new(0);
+        let entries = vec![
+            raw_file("offline.bin", 500, FILE_ATTRIBUTE_OFFLINE, 0),
+            raw_file(
+                "onedrive.bin",
+                700,
+                FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+                0x9000_001A,
+            ),
+            raw_file(
+                "hydrated_cloud.bin",
+                300,
+                FILE_ATTRIBUTE_REPARSE_POINT,
+                0x9000_001A,
+            ),
+            raw_dir("CloudOnlyDir", FILE_ATTRIBUTE_RECALL_ON_OPEN, 0),
+        ];
+
+        let subdirs = process_dir_entries(r"\\?\C:\Fixture", 0, entries, &shared, |_| {
+            link_calls.fetch_add(1, Ordering::Relaxed);
+            Ok(crate::win32::FileLinkInfo {
+                volume_serial: 1,
+                file_id: 1,
+                n_links: 1,
+            })
+        });
+
+        assert_eq!(link_calls.load(Ordering::Relaxed), 0);
+        assert!(subdirs.is_empty());
+        assert_eq!(shared.cloud_placeholder_count.load(Ordering::Relaxed), 3);
+        assert_eq!(shared.cloud_placeholder_bytes.load(Ordering::Relaxed), 1200);
+        assert_eq!(shared.file_count.load(Ordering::Relaxed), 3);
+        assert_eq!(shared.logical_bytes.load(Ordering::Relaxed), 1500);
+        assert_eq!(shared.local_bytes.load(Ordering::Relaxed), 300);
+    }
+
+    #[test]
+    fn cargo_toml_marks_sibling_target_dir_only() {
+        let shared_with = make_shared(10, false);
+        let subdirs_with = process_dir_entries(
+            r"\\?\C:\Repo",
+            0,
+            vec![
+                raw_file("Cargo.toml", 50, 0, 0),
+                raw_dir("target", 0, 0),
+                raw_dir("src", 0, 0),
+            ],
+            &shared_with,
+            |_| unreachable!(),
+        );
+        assert_eq!(
+            subdirs_with,
+            vec![
+                (r"\\?\C:\Repo\target".to_string(), true),
+                (r"\\?\C:\Repo\src".to_string(), false),
+            ]
+        );
+
+        let shared_without = make_shared(10, false);
+        let subdirs_without = process_dir_entries(
+            r"\\?\C:\Other",
+            0,
+            vec![raw_dir("target", 0, 0)],
+            &shared_without,
+            |_| unreachable!(),
+        );
+        assert_eq!(
+            subdirs_without,
+            vec![(r"\\?\C:\Other\target".to_string(), false)]
+        );
+    }
 }

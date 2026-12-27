@@ -1,11 +1,13 @@
 #![forbid(unsafe_code)]
 
+use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 use crate::drives::{format_bytes, list_drives, DriveInfo};
 use crate::recommend::{build_recommendations, RecommendationReport};
+use crate::rules::{rule_catalog, ActionKind, RuleSpec};
 use crate::scanner::{scan_path, ScanOptions, ScanResult};
 
 #[derive(Debug, Parser)]
@@ -43,6 +45,9 @@ enum Command {
         /// Collapse linear single-child folder chains in largest subfolders.
         #[arg(long)]
         collapse: bool,
+        /// Show up to 20 sample access errors in text output.
+        #[arg(long)]
+        show_errors: bool,
         /// Emit JSON output.
         #[arg(long)]
         json: bool,
@@ -60,6 +65,18 @@ enum Command {
         /// Worker thread count (defaults to logical cores).
         #[arg(long)]
         threads: Option<usize>,
+        /// Include official-method and do-not-touch items in recommendations.
+        #[arg(long)]
+        all: bool,
+        /// Show up to 20 sample access errors in text output.
+        #[arg(long)]
+        show_errors: bool,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List deterministic built-in classification rules.
+    Rules {
         /// Emit JSON output.
         #[arg(long)]
         json: bool,
@@ -133,7 +150,68 @@ fn print_drives_table(drives: &[DriveInfo]) {
     }
 }
 
-fn print_scan_report(r: &ScanResult, top: usize) {
+fn action_kind_str(kind: ActionKind) -> &'static str {
+    match kind {
+        ActionKind::Cleanable => "cleanable",
+        ActionKind::Movable => "movable",
+        ActionKind::OfficialMethod => "official_method",
+        ActionKind::Protected => "protected",
+        ActionKind::Unknown => "unknown",
+    }
+}
+
+fn print_rules_table(rules: &[RuleSpec]) {
+    println!(
+        "{:<22} {:<28} {:<16} {:<28} Method",
+        "Rule ID", "Risk Label", "Action", "Scope"
+    );
+    println!(
+        "{} {} {} {} {}",
+        "-".repeat(22),
+        "-".repeat(28),
+        "-".repeat(16),
+        "-".repeat(28),
+        "-".repeat(32)
+    );
+    for r in rules {
+        println!(
+            "{:<22} {:<28} {:<16} {:<28} {}",
+            r.rule_id,
+            r.label,
+            action_kind_str(r.action_kind),
+            r.scope,
+            r.method.unwrap_or("-")
+        );
+    }
+}
+
+fn print_sample_errors(scan: &ScanResult) {
+    println!();
+    if scan.errors.is_empty() {
+        println!("Sample access errors:     (none)");
+        return;
+    }
+    let shown = scan.errors.len().min(20);
+    println!(
+        "Sample access errors (showing {} of {}):",
+        shown,
+        format_u64(scan.error_count)
+    );
+    for err in scan.errors.iter().take(20) {
+        let code = err
+            .code
+            .map(|c| format!(" (os error {c})"))
+            .unwrap_or_default();
+        println!(
+            "  - {}{}: {}",
+            sanitize_text(&err.path),
+            code,
+            sanitize_text(&err.message)
+        );
+    }
+}
+
+fn print_scan_report(r: &ScanResult, top: usize, show_errors: bool) {
     println!("Scan root:          {}", sanitize_text(&r.root));
     println!("Root risk label:    {}", r.root_risk_label);
     println!("Elapsed:            {:.2} s", r.elapsed_seconds);
@@ -187,31 +265,39 @@ fn print_scan_report(r: &ScanResult, top: usize) {
     );
     if r.top_folders.is_empty() {
         println!("  (none)");
-        return;
-    }
-    println!(
-        "  {:>12}  {:>9}  {:<30}  Path",
-        "Unique", "Files", "Risk Label"
-    );
-    println!(
-        "  {}  {}  {}  {}",
-        "-".repeat(12),
-        "-".repeat(9),
-        "-".repeat(30),
-        "-".repeat(40)
-    );
-    for f in &r.top_folders {
+    } else {
         println!(
-            "  {:>12}  {:>9}  {:<30}  {}",
-            format_bytes(Some(f.unique_bytes)),
-            format_u64(f.file_count),
-            f.risk_label,
-            sanitize_text(&f.path)
+            "  {:>12}  {:>9}  {:<30}  Path",
+            "Unique", "Files", "Risk Label"
         );
+        println!(
+            "  {}  {}  {}  {}",
+            "-".repeat(12),
+            "-".repeat(9),
+            "-".repeat(30),
+            "-".repeat(40)
+        );
+        for f in &r.top_folders {
+            println!(
+                "  {:>12}  {:>9}  {:<30}  {}",
+                format_bytes(Some(f.unique_bytes)),
+                format_u64(f.file_count),
+                f.risk_label,
+                sanitize_text(&f.path)
+            );
+        }
+    }
+    if show_errors {
+        print_sample_errors(r);
     }
 }
 
-fn print_recommend_report(scan: &ScanResult, report: &RecommendationReport) {
+fn print_recommend_report(
+    scan: &ScanResult,
+    report: &RecommendationReport,
+    show_all: bool,
+    show_errors: bool,
+) {
     println!("READ-ONLY DRY RUN — nothing was moved or deleted");
     println!();
     println!(
@@ -271,24 +357,32 @@ fn print_recommend_report(scan: &ScanResult, report: &RecommendationReport) {
         format_bytes(Some(report.protected_bytes))
     );
     println!();
+    if !show_all {
+        println!(
+            "Showing actionable items only (use --all to include official method / do not touch):"
+        );
+    }
     println!("Recommendations ({}):", report.recommendations.len());
     if report.recommendations.is_empty() {
         println!("  (none)");
-        return;
-    }
-    for (idx, rec) in report.recommendations.iter().enumerate() {
-        println!(
-            "  {}. [{}] {} | {} | {}",
-            idx + 1,
-            rec.risk_label,
-            format_bytes(Some(rec.unique_bytes)),
-            rec.rule_id,
-            sanitize_text(&rec.path)
-        );
-        println!("     Reason: {}", rec.reason);
-        if let Some(method) = rec.method {
-            println!("     Method: {method}");
+    } else {
+        for (idx, rec) in report.recommendations.iter().enumerate() {
+            println!(
+                "  {}. [{}] {} | {} | {}",
+                idx + 1,
+                rec.risk_label,
+                format_bytes(Some(rec.unique_bytes)),
+                rec.rule_id,
+                sanitize_text(&rec.path)
+            );
+            println!("     Reason: {}", rec.reason);
+            if let Some(method) = rec.method {
+                println!("     Method: {method}");
+            }
         }
+    }
+    if show_errors {
+        print_sample_errors(scan);
     }
 }
 
@@ -316,6 +410,7 @@ pub fn run() -> ExitCode {
             no_hardlinks,
             threads,
             collapse,
+            show_errors,
             json,
         } => {
             let opts = ScanOptions {
@@ -325,6 +420,7 @@ pub fn run() -> ExitCode {
                 max_errors: 1000,
                 collapse,
                 collect_matches: false,
+                show_progress: !json && std::io::stderr().is_terminal(),
             };
             let result = match scan_path(&path, &opts) {
                 Ok(r) => r,
@@ -342,7 +438,7 @@ pub fn run() -> ExitCode {
                     }
                 }
             } else {
-                print_scan_report(&result, top);
+                print_scan_report(&result, top, show_errors);
             }
             ExitCode::SUCCESS
         }
@@ -351,6 +447,8 @@ pub fn run() -> ExitCode {
             top,
             no_hardlinks,
             threads,
+            all,
+            show_errors,
             json,
         } => {
             let opts = ScanOptions {
@@ -360,6 +458,7 @@ pub fn run() -> ExitCode {
                 max_errors: 1000,
                 collapse: false,
                 collect_matches: true,
+                show_progress: !json && std::io::stderr().is_terminal(),
             };
             let result = match scan_path(&path, &opts) {
                 Ok(r) => r,
@@ -369,7 +468,8 @@ pub fn run() -> ExitCode {
                 }
             };
             let drives = list_drives();
-            let report = build_recommendations(&result.root, &result.matched_folders, &drives, top);
+            let report =
+                build_recommendations(&result.root, &result.matched_folders, &drives, top, all);
             if json {
                 match serde_json::to_string_pretty(&report) {
                     Ok(s) => println!("{s}"),
@@ -379,7 +479,22 @@ pub fn run() -> ExitCode {
                     }
                 }
             } else {
-                print_recommend_report(&result, &report);
+                print_recommend_report(&result, &report, all, show_errors);
+            }
+            ExitCode::SUCCESS
+        }
+        Command::Rules { json } => {
+            let rules = rule_catalog();
+            if json {
+                match serde_json::to_string_pretty(&rules) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                print_rules_table(&rules);
             }
             ExitCode::SUCCESS
         }

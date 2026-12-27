@@ -29,11 +29,245 @@ pub struct Classification {
     pub method: Option<&'static str>,
 }
 
-struct RuleSpec {
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct RuleSpec {
+    pub rule_id: &'static str,
+    pub label: &'static str,
+    pub action_kind: ActionKind,
+    pub method: Option<&'static str>,
+    pub scope: &'static str,
+    pub reason: &'static str,
+}
+
+const RULE_CATALOG: &[RuleSpec] = &[
+    RuleSpec {
+        rule_id: "os-critical-system",
+        label: "do not touch",
+        action_kind: ActionKind::Protected,
+        method: None,
+        scope: "system critical root",
+        reason: "Critical Windows system directory or recovery store.",
+    },
+    RuleSpec {
+        rule_id: "os-windows-root",
+        label: "remove by the official method",
+        action_kind: ActionKind::OfficialMethod,
+        method: Some("Windows Settings -> System -> Storage / Disk Cleanup"),
+        scope: "windows root",
+        reason:
+            "Under Windows. Never move or delete directly; use Windows Storage or Disk Cleanup.",
+    },
+    RuleSpec {
+        rule_id: "os-program-files",
+        label: "remove by the official method",
+        action_kind: ActionKind::OfficialMethod,
+        method: Some("App uninstaller or Windows Settings -> Installed apps"),
+        scope: "program files root",
+        reason: "Under Program Files. Never move or delete directly; use the app uninstaller.",
+    },
+    RuleSpec {
+        rule_id: "steam-library",
+        label: "remove by the official method",
+        action_kind: ActionKind::OfficialMethod,
+        method: Some("Steam -> Settings -> Storage -> Move"),
+        scope: r"drive root \SteamLibrary",
+        reason: "Steam game library; move or uninstall through Steam.",
+    },
+    RuleSpec {
+        rule_id: "docker-wsl",
+        label: "remove by the official method",
+        action_kind: ActionKind::OfficialMethod,
+        method: Some("Docker Desktop settings or wsl --export / --import"),
+        scope: "user profile",
+        reason: "Docker Desktop WSL2 disk store; relocate via Docker or wsl --export / --import.",
+    },
+    RuleSpec {
+        rule_id: "recycle-bin",
+        label: "safe with a catch",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Empty Recycle Bin"),
+        scope: r"drive root \$Recycle.Bin",
+        reason: "Recycle Bin; emptying frees space permanently.",
+    },
+    RuleSpec {
+        rule_id: "cache-browser",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Browser settings -> Delete browsing data (cached files)"),
+        scope: "user profile browser cache",
+        reason: "Browser profile cache; clearing frees space and is rebuilt automatically.",
+    },
+    RuleSpec {
+        rule_id: "cache-pip",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("pip cache purge"),
+        scope: "user profile",
+        reason: "pip download/wheel cache; regenerated automatically on install.",
+    },
+    RuleSpec {
+        rule_id: "cache-user-temp",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Clear temp files (skip locked)"),
+        scope: "user profile",
+        reason: "User temporary folder; active files may be locked by running apps.",
+    },
+    RuleSpec {
+        rule_id: "cache-npm",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("npm cache clean --force"),
+        scope: "user profile",
+        reason: "npm package cache; rebuilt automatically if cleared.",
+    },
+    RuleSpec {
+        rule_id: "cache-uv",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("uv cache clean"),
+        scope: "user profile",
+        reason: "uv package cache; rebuilt automatically if cleared.",
+    },
+    RuleSpec {
+        rule_id: "cache-yarn",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("yarn cache clean"),
+        scope: "user profile",
+        reason: "Yarn package cache; rebuilt automatically if cleared.",
+    },
+    RuleSpec {
+        rule_id: "cache-pnpm",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("pnpm store prune"),
+        scope: "user profile",
+        reason: "pnpm store cache; pruned stores re-download packages as needed.",
+    },
+    RuleSpec {
+        rule_id: "cache-nuget",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("dotnet nuget locals all --clear"),
+        scope: "user profile",
+        reason: "NuGet v3 HTTP cache; regenerated automatically on restore.",
+    },
+    RuleSpec {
+        rule_id: "cache-crashdumps",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Delete old crash dumps"),
+        scope: "user profile",
+        reason: "Windows local application crash dumps; safe to delete once no longer debugging.",
+    },
+    RuleSpec {
+        rule_id: "cache-gpu-shader",
+        label: "usually safe to remove",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Disk Cleanup / GPU driver cache"),
+        scope: "user profile",
+        reason: "Compiled GPU shader cache; regenerated automatically by drivers and games.",
+    },
+    RuleSpec {
+        rule_id: "cache-spotify",
+        label: "safe with a catch",
+        action_kind: ActionKind::Movable,
+        method: Some("Spotify -> Settings -> Storage -> Offline storage location"),
+        scope: "user profile",
+        reason: "Spotify cache/offline tracks; clearing or moving may re-download offline music.",
+    },
+    RuleSpec {
+        rule_id: "user-downloads",
+        label: "safe with a catch",
+        action_kind: ActionKind::Movable,
+        method: Some("Downloads Properties -> Location (Known Folder Move)"),
+        scope: "user profile",
+        reason: "User Downloads folder; often contains files you still want to keep.",
+    },
+    RuleSpec {
+        rule_id: "models-ollama",
+        label: "safe with a catch",
+        action_kind: ActionKind::Movable,
+        method: Some("Set OLLAMA_MODELS environment variable"),
+        scope: "user profile",
+        reason: "Ollama model weights; moving avoids multi-gigabyte re-downloads.",
+    },
+    RuleSpec {
+        rule_id: "models-huggingface",
+        label: "safe with a catch",
+        action_kind: ActionKind::Movable,
+        method: Some("Set HF_HOME (moves Hugging Face cache) or relocate hub folder"),
+        scope: "user profile",
+        reason: "Hugging Face model cache; removing forces large re-downloads.",
+    },
+    RuleSpec {
+        rule_id: "cache-cargo-registry",
+        label: "safe with a catch",
+        action_kind: ActionKind::Movable,
+        method: Some("Set CARGO_HOME (moves all of .cargo) or clear registry cache"),
+        scope: "user profile",
+        reason: "Cargo registry cache; safe to rebuild, but crates must be re-downloaded.",
+    },
+    RuleSpec {
+        rule_id: "cache-gradle",
+        label: "safe with a catch",
+        action_kind: ActionKind::Movable,
+        method: Some("Set GRADLE_USER_HOME environment variable"),
+        scope: "user profile",
+        reason: "Gradle dependency cache; clearing forces re-download on next build.",
+    },
+    RuleSpec {
+        rule_id: "dev-node-modules",
+        label: "safe with a catch",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Delete and restore with npm/pnpm/yarn install"),
+        scope: "exact folder name",
+        reason: "Node.js dependency tree; regenerable from lockfile via package manager install.",
+    },
+    RuleSpec {
+        rule_id: "dev-dot-venv",
+        label: "safe with a catch",
+        action_kind: ActionKind::Cleanable,
+        method: Some("Delete and recreate Python virtual environment"),
+        scope: "exact folder name",
+        reason: "Python virtual environment; recreatable from pyproject.toml or requirements.",
+    },
+    RuleSpec {
+        rule_id: "dev-cargo-target",
+        label: "safe with a catch",
+        action_kind: ActionKind::Cleanable,
+        method: Some("cargo clean"),
+        scope: "parent has Cargo.toml",
+        reason: "Rust Cargo build artifacts; regenerated by cargo build.",
+    },
+];
+
+pub fn rule_catalog() -> Vec<RuleSpec> {
+    RULE_CATALOG.to_vec()
+}
+
+pub fn lookup_rule(rule_id: &str) -> Option<RuleSpec> {
+    RULE_CATALOG.iter().find(|r| r.rule_id == rule_id).cloned()
+}
+
+struct UserRulePattern {
     rule_id: &'static str,
-    reason: &'static str,
-    method: &'static str,
     suffixes: &'static [&'static str],
+}
+
+fn hit(rule_id: &'static str) -> Classification {
+    let spec = RULE_CATALOG
+        .iter()
+        .find(|r| r.rule_id == rule_id)
+        .expect("rule_id must exist in RULE_CATALOG");
+    Classification {
+        label: spec.label,
+        rule_id: Some(spec.rule_id),
+        reason: spec.reason,
+        action_kind: spec.action_kind,
+        method: spec.method,
+    }
 }
 
 /// Normalize a Windows path (including extended-length prefixes, slashes, `.` and `..`)
@@ -185,21 +419,11 @@ fn system_roots() -> (String, String, String, String, String) {
     (win_dir, pf, pf86, pfw64, drive_root)
 }
 
-fn match_user_rule(
-    tail: &str,
-    rules: &[RuleSpec],
-    label: &'static str,
-    action_kind: ActionKind,
-) -> Option<Classification> {
-    rules.iter().find_map(|r| {
-        r.suffixes.contains(&tail).then_some(Classification {
-            label,
-            rule_id: Some(r.rule_id),
-            reason: r.reason,
-            action_kind,
-            method: Some(r.method),
-        })
-    })
+fn match_user_rule(tail: &str, patterns: &[UserRulePattern]) -> Option<Classification> {
+    patterns
+        .iter()
+        .find(|p| p.suffixes.contains(&tail))
+        .map(|p| hit(p.rule_id))
 }
 
 /// Precomputed deterministic path classifier (avoids per-path env lookups and prefix normalization).
@@ -248,13 +472,7 @@ impl Classifier {
 
         // 1. Critical OS directories / files — do not touch.
         if self.critical.iter().any(|p| matches_norm_prefix(&norm, p)) {
-            return Classification {
-                label: "do not touch",
-                rule_id: Some("os-critical-system"),
-                reason: "Critical Windows system directory or recovery store.",
-                action_kind: ActionKind::Protected,
-                method: None,
-            };
+            return hit("os-critical-system");
         }
 
         // 2. Windows / Program Files roots — never move or delete directly.
@@ -263,14 +481,7 @@ impl Classifier {
             .iter()
             .any(|p| matches_norm_prefix(&norm, p))
         {
-            return Classification {
-                label: "remove by the official method",
-                rule_id: Some("os-windows-root"),
-                reason:
-                    "Under Windows. Never move or delete directly; use Windows Storage or Disk Cleanup.",
-                action_kind: ActionKind::OfficialMethod,
-                method: Some("Windows Settings -> System -> Storage / Disk Cleanup"),
-            };
+            return hit("os-windows-root");
         }
 
         if self
@@ -278,185 +489,114 @@ impl Classifier {
             .iter()
             .any(|p| matches_norm_prefix(&norm, p))
         {
-            return Classification {
-                label: "remove by the official method",
-                rule_id: Some("os-program-files"),
-                reason:
-                    "Under Program Files. Never move or delete directly; use the app uninstaller.",
-                action_kind: ActionKind::OfficialMethod,
-                method: Some("App uninstaller or Windows Settings -> Installed apps"),
-            };
+            return hit("os-program-files");
         }
 
         // 3. Managed app / WSL libraries — official method only.
-        if norm.ends_with(r"\steamlibrary") || norm.ends_with(r"\steamlibrary\steamapps\common") {
-            return Classification {
-                label: "remove by the official method",
-                rule_id: Some("steam-library"),
-                reason: "Steam game library; move or uninstall through Steam.",
-                action_kind: ActionKind::OfficialMethod,
-                method: Some("Steam -> Settings -> Storage -> Move"),
-            };
+        if is_drive_root_folder(&norm, "steamlibrary")
+            || is_drive_root_folder(&norm, r"steamlibrary\steamapps\common")
+        {
+            return hit("steam-library");
         }
 
         let tail = user_profile_tail(&norm);
         if tail == Some(r"appdata\local\docker\wsl") {
-            return Classification {
-                label: "remove by the official method",
-                rule_id: Some("docker-wsl"),
-                reason:
-                    "Docker Desktop WSL2 disk store; relocate via Docker or wsl --export / --import.",
-                action_kind: ActionKind::OfficialMethod,
-                method: Some("Docker Desktop settings or wsl --export / --import"),
-            };
+            return hit("docker-wsl");
         }
 
         // 4. Drive-root Recycle Bin (safe with a catch, cleanable).
         if is_drive_root_folder(&norm, "$recycle.bin") {
-            return Classification {
-                label: "safe with a catch",
-                rule_id: Some("recycle-bin"),
-                reason: "Recycle Bin; emptying frees space permanently.",
-                action_kind: ActionKind::Cleanable,
-                method: Some("Empty Recycle Bin"),
-            };
+            return hit("recycle-bin");
         }
 
         // 5. User-profile scoped rules (\users\<single-segment-user>\...).
         if let Some(tail) = tail {
             if is_browser_profile_cache(tail) {
-                return Classification {
-                    label: "usually safe to remove",
-                    rule_id: Some("cache-browser"),
-                    reason:
-                        "Browser profile cache; clearing frees space and is rebuilt automatically.",
-                    action_kind: ActionKind::Cleanable,
-                    method: Some("Browser settings -> Delete browsing data (cached files)"),
-                };
+                return hit("cache-browser");
             }
 
-            const CLEANABLE_RULES: &[RuleSpec] = &[
-                RuleSpec {
+            const USER_PATTERNS: &[UserRulePattern] = &[
+                UserRulePattern {
                     rule_id: "cache-pip",
-                    reason: "pip download/wheel cache; regenerated automatically on install.",
-                    method: "pip cache purge",
                     suffixes: &[r"appdata\local\pip\cache", r".cache\pip"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-user-temp",
-                    reason: "User temporary folder; active files may be locked by running apps.",
-                    method: "Clear temp files (skip locked)",
                     suffixes: &[r"appdata\local\temp"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-npm",
-                    reason: "npm package cache; rebuilt automatically if cleared.",
-                    method: "npm cache clean --force",
                     suffixes: &[r"appdata\local\npm-cache"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-uv",
-                    reason: "uv package cache; rebuilt automatically if cleared.",
-                    method: "uv cache clean",
                     suffixes: &[r"appdata\local\uv\cache"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-yarn",
-                    reason: "Yarn package cache; rebuilt automatically if cleared.",
-                    method: "yarn cache clean",
                     suffixes: &[r"appdata\local\yarn\cache"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-pnpm",
-                    reason: "pnpm store cache; pruned stores re-download packages as needed.",
-                    method: "pnpm store prune",
                     suffixes: &[r"appdata\local\pnpm-cache"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-nuget",
-                    reason: "NuGet v3 HTTP cache; regenerated automatically on restore.",
-                    method: "dotnet nuget locals all --clear",
                     suffixes: &[r"appdata\local\nuget\v3-cache"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-crashdumps",
-                    reason: "Windows local application crash dumps; safe to delete once no longer debugging.",
-                    method: "Delete old crash dumps",
                     suffixes: &[r"appdata\local\crashdumps"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-gpu-shader",
-                    reason: "Compiled GPU shader cache; regenerated automatically by drivers and games.",
-                    method: "Disk Cleanup / GPU driver cache",
                     suffixes: &[
                         r"appdata\local\d3dscache",
                         r"appdata\local\nvidia\dxcache",
                         r"appdata\local\nvidia\glcache",
                     ],
                 },
-            ];
-
-            if let Some(hit) = match_user_rule(
-                tail,
-                CLEANABLE_RULES,
-                "usually safe to remove",
-                ActionKind::Cleanable,
-            ) {
-                return hit;
-            }
-
-            if is_spotify_offline_cache(tail) {
-                return Classification {
-                    label: "safe with a catch",
-                    rule_id: Some("cache-spotify"),
-                    reason: "Spotify cache/offline tracks; clearing or moving may re-download offline music.",
-                    action_kind: ActionKind::Movable,
-                    method: Some("Spotify -> Settings -> Storage -> Offline storage location"),
-                };
-            }
-
-            const MOVABLE_RULES: &[RuleSpec] = &[
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "user-downloads",
-                    reason: "User Downloads folder; often contains files you still want to keep.",
-                    method: "Downloads Properties -> Location (Known Folder Move)",
                     suffixes: &[r"downloads"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "models-ollama",
-                    reason: "Ollama model weights; moving avoids multi-gigabyte re-downloads.",
-                    method: "Set OLLAMA_MODELS environment variable",
                     suffixes: &[r".ollama\models"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "models-huggingface",
-                    reason: "Hugging Face model cache; removing forces large re-downloads.",
-                    method: "Set HF_HOME (moves Hugging Face cache) or relocate hub folder",
                     suffixes: &[r".cache\huggingface", r"appdata\local\huggingface\hub"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-cargo-registry",
-                    reason:
-                        "Cargo registry cache; safe to rebuild, but crates must be re-downloaded.",
-                    method: "Set CARGO_HOME (moves all of .cargo) or clear registry cache",
                     suffixes: &[r".cargo\registry\cache"],
                 },
-                RuleSpec {
+                UserRulePattern {
                     rule_id: "cache-gradle",
-                    reason: "Gradle dependency cache; clearing forces re-download on next build.",
-                    method: "Set GRADLE_USER_HOME environment variable",
                     suffixes: &[r".gradle\caches"],
                 },
             ];
 
-            if let Some(hit) = match_user_rule(
-                tail,
-                MOVABLE_RULES,
-                "safe with a catch",
-                ActionKind::Movable,
-            ) {
-                return hit;
+            if let Some(matched) = match_user_rule(tail, USER_PATTERNS) {
+                return matched;
             }
+
+            if is_spotify_offline_cache(tail) {
+                return hit("cache-spotify");
+            }
+        }
+
+        // 6. Dev build directories (evaluated only after OS/system/Program Files checks).
+        let leaf = norm.rsplit('\\').next().unwrap_or("");
+        if leaf == "node_modules"
+            && !norm.contains(r"\appdata\local\programs\")
+            && !norm.contains(r"\appdata\roaming\npm\")
+        {
+            return hit("dev-node-modules");
+        }
+        if leaf == ".venv" {
+            return hit("dev-dot-venv");
         }
 
         Classification {
@@ -543,10 +683,7 @@ mod tests {
 
     #[test]
     fn steam_and_docker_wsl_use_official_method() {
-        for p in [
-            r"D:\SteamLibrary",
-            r"E:\Games\SteamLibrary\steamapps\common",
-        ] {
+        for p in [r"D:\SteamLibrary", r"E:\SteamLibrary\steamapps\common"] {
             let c = classify_path(p);
             assert_eq!(c.label, "remove by the official method", "path={p}");
             assert_eq!(c.rule_id, Some("steam-library"), "path={p}");
@@ -557,6 +694,10 @@ mod tests {
                 "path={p}"
             );
         }
+        assert_eq!(
+            classify_path(r"D:\Projects\SteamLibrary").action_kind,
+            ActionKind::Unknown
+        );
         assert_eq!(
             classify_path(r"D:\SteamLibrary\steamapps\common\SomeGame").action_kind,
             ActionKind::Unknown
@@ -677,5 +818,64 @@ mod tests {
             assert_eq!(c.action_kind, ActionKind::Movable, "path={path}");
             assert_eq!(c.method, Some(method), "path={path}");
         }
+    }
+
+    #[test]
+    fn catalog_and_dev_build_dir_rules() {
+        let catalog = rule_catalog();
+        assert_eq!(catalog.len(), 25);
+        for spec in &catalog {
+            assert!(RISK_LABELS.contains(&spec.label));
+            assert_eq!(lookup_rule(spec.rule_id).as_ref(), Some(spec));
+        }
+        assert_eq!(lookup_rule("nonexistent-rule"), None);
+
+        let cargo_target = lookup_rule("dev-cargo-target").expect("dev-cargo-target in catalog");
+        assert_eq!(cargo_target.label, "safe with a catch");
+        assert_eq!(cargo_target.action_kind, ActionKind::Cleanable);
+        assert_eq!(cargo_target.method, Some("cargo clean"));
+        assert_eq!(cargo_target.scope, "parent has Cargo.toml");
+        assert_eq!(
+            classify_path(r"D:\Projects\app\target").action_kind,
+            ActionKind::Unknown
+        );
+
+        let nm = classify_path(r"D:\Projects\web\node_modules");
+        assert_eq!(nm.label, "safe with a catch");
+        assert_eq!(nm.rule_id, Some("dev-node-modules"));
+        assert_eq!(nm.action_kind, ActionKind::Cleanable);
+        assert_eq!(
+            nm.method,
+            Some("Delete and restore with npm/pnpm/yarn install")
+        );
+        assert_eq!(
+            classify_path(r"D:\Projects\web\node_modules\react").action_kind,
+            ActionKind::Unknown
+        );
+        assert_eq!(
+            classify_path(
+                r"C:\Users\alice\AppData\Local\Programs\SomeApp\resources\app\node_modules"
+            )
+            .action_kind,
+            ActionKind::Unknown
+        );
+        assert_eq!(
+            classify_path(r"C:\Users\alice\AppData\Roaming\npm\node_modules").action_kind,
+            ActionKind::Unknown
+        );
+
+        let venv = classify_path(r"C:\Users\alice\repo\.venv");
+        assert_eq!(venv.label, "safe with a catch");
+        assert_eq!(venv.rule_id, Some("dev-dot-venv"));
+        assert_eq!(venv.action_kind, ActionKind::Cleanable);
+        assert_eq!(
+            venv.method,
+            Some("Delete and recreate Python virtual environment")
+        );
+
+        let pf_nm = classify_path(r"C:\Program Files\App\node_modules");
+        assert_eq!(pf_nm.label, "remove by the official method");
+        assert_eq!(pf_nm.rule_id, Some("os-program-files"));
+        assert_eq!(pf_nm.action_kind, ActionKind::OfficialMethod);
     }
 }

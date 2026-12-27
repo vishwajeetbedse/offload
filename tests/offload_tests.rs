@@ -394,14 +394,21 @@ fn cli_recommend_json_and_text_are_read_only_and_deduped() {
     let dir = tempdir().unwrap();
     let root = dir.path();
 
-    let f_temp = root.join(r"Users\alice\AppData\Local\Temp\f.bin");
-    let f_dl = root.join(r"Users\alice\Downloads\g.bin");
-    let f_steam_top = root.join(r"SteamLibrary\extra.bin");
-    let f_steam_sub = root.join(r"SteamLibrary\steamapps\common\game.bin");
-    write_bytes(&f_temp, 300);
-    write_bytes(&f_dl, 200);
-    write_bytes(&f_steam_top, 1000);
-    write_bytes(&f_steam_sub, 400);
+    let f_nm_outer = root.join(r"app\node_modules\pkg\a.js");
+    let f_nm_inner = root.join(r"app\node_modules\sub\node_modules\b.js");
+    let f_venv = root.join(r"py\.venv\lib.py");
+    let f_cargo_toml = root.join(r"rust\Cargo.toml");
+    let f_cargo_target = root.join(r"rust\target\debug\bin.exe");
+    let f_plain_target = root.join(r"plain\target\file.bin");
+    let f_nested_steam = root.join(r"SteamLibrary\extra.bin");
+
+    write_bytes(&f_nm_outer, 500);
+    write_bytes(&f_nm_inner, 200);
+    write_bytes(&f_venv, 300);
+    write_bytes(&f_cargo_toml, 10);
+    write_bytes(&f_cargo_target, 400);
+    write_bytes(&f_plain_target, 250);
+    write_bytes(&f_nested_steam, 1000);
 
     let out = Command::new(exe)
         .args(["recommend", root.to_str().unwrap(), "--json"])
@@ -411,32 +418,103 @@ fn cli_recommend_json_and_text_are_read_only_and_deduped() {
 
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["dry_run"], true);
-    // Nested Users\alice\... inside an arbitrary tempdir stays `unknown`, while
-    // SteamLibrary + SteamLibrary\steamapps\common match and dedup without double counting.
+    // Nested node_modules dedups under outer node_modules (500 + 200 = 700).
+    // .venv = 300, Cargo.toml+target = 400; plain/target and nested SteamLibrary stay unknown.
     assert_eq!(report["usually_safe_bytes"], 0);
-    assert_eq!(report["safe_with_catch_bytes"], 0);
-    assert_eq!(report["official_method_bytes"], 1400);
+    assert_eq!(report["safe_with_catch_bytes"], 1400);
+    assert_eq!(report["official_method_bytes"], 0);
     assert_eq!(report["protected_bytes"], 0);
 
     let recs = report["recommendations"].as_array().unwrap();
-    assert_eq!(recs.len(), 1);
-    assert_eq!(recs[0]["rule_id"], "steam-library");
-    assert_eq!(recs[0]["unique_bytes"], 1400);
+    assert_eq!(recs.len(), 3);
+    assert_eq!(recs[0]["rule_id"], "dev-node-modules");
+    assert_eq!(recs[0]["unique_bytes"], 700);
+    assert_eq!(recs[1]["rule_id"], "dev-cargo-target");
+    assert_eq!(recs[1]["unique_bytes"], 400);
+    assert_eq!(recs[2]["rule_id"], "dev-dot-venv");
+    assert_eq!(recs[2]["unique_bytes"], 300);
 
     let out_txt = Command::new(exe)
-        .args(["recommend", root.to_str().unwrap()])
+        .args(["recommend", root.to_str().unwrap(), "--show-errors"])
         .output()
         .unwrap();
     assert!(out_txt.status.success());
     let txt = String::from_utf8_lossy(&out_txt.stdout);
     assert!(txt.contains("READ-ONLY DRY RUN"));
-    assert!(txt.contains("steam-library"));
+    assert!(txt.contains("Showing actionable items only"));
+    assert!(txt.contains("dev-node-modules"));
+    assert!(txt.contains("dev-cargo-target"));
+    assert!(txt.contains("dev-dot-venv"));
+    assert!(txt.contains("Sample access errors:"));
+
+    let out_all = Command::new(exe)
+        .args(["recommend", root.to_str().unwrap(), "--all"])
+        .output()
+        .unwrap();
+    assert!(out_all.status.success());
+    let all_txt = String::from_utf8_lossy(&out_all.stdout);
+    assert!(all_txt.contains("READ-ONLY DRY RUN"));
+    assert!(!all_txt.contains("Showing actionable items only"));
+
+    let out_scan_err = Command::new(exe)
+        .args(["scan", root.to_str().unwrap(), "--show-errors"])
+        .output()
+        .unwrap();
+    assert!(out_scan_err.status.success());
+    assert!(String::from_utf8_lossy(&out_scan_err.stdout).contains("Sample access errors:"));
 
     // Verify zero files were mutated or deleted.
-    assert_eq!(fs::metadata(&f_temp).unwrap().len(), 300);
-    assert_eq!(fs::metadata(&f_dl).unwrap().len(), 200);
-    assert_eq!(fs::metadata(&f_steam_top).unwrap().len(), 1000);
-    assert_eq!(fs::metadata(&f_steam_sub).unwrap().len(), 400);
+    assert_eq!(fs::metadata(&f_nm_outer).unwrap().len(), 500);
+    assert_eq!(fs::metadata(&f_nm_inner).unwrap().len(), 200);
+    assert_eq!(fs::metadata(&f_venv).unwrap().len(), 300);
+    assert_eq!(fs::metadata(&f_cargo_toml).unwrap().len(), 10);
+    assert_eq!(fs::metadata(&f_cargo_target).unwrap().len(), 400);
+    assert_eq!(fs::metadata(&f_plain_target).unwrap().len(), 250);
+    assert_eq!(fs::metadata(&f_nested_steam).unwrap().len(), 1000);
+}
+
+#[test]
+fn cli_rules_json_and_table() {
+    let exe = env!("CARGO_BIN_EXE_offload");
+
+    let out = Command::new(exe)
+        .args(["rules", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let rules: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let arr = rules.as_array().unwrap();
+    assert!(!arr.is_empty());
+
+    let ids: Vec<&str> = arr
+        .iter()
+        .map(|r| {
+            let label = r["label"].as_str().unwrap();
+            assert!(RISK_LABELS.contains(&label), "unexpected label: {label}");
+            r["rule_id"].as_str().unwrap()
+        })
+        .collect();
+    for expected in [
+        "dev-cargo-target",
+        "dev-node-modules",
+        "dev-dot-venv",
+        "steam-library",
+    ] {
+        assert!(ids.contains(&expected), "missing rule {expected}");
+    }
+
+    let out_tbl = Command::new(exe).args(["rules"]).output().unwrap();
+    assert!(out_tbl.status.success());
+    let tbl = String::from_utf8_lossy(&out_tbl.stdout);
+    assert!(tbl.contains("Rule ID") && tbl.contains("Risk Label"));
+    for expected in [
+        "dev-cargo-target",
+        "dev-node-modules",
+        "dev-dot-venv",
+        "steam-library",
+    ] {
+        assert!(tbl.contains(expected), "missing rule {expected} in table");
+    }
 }
 
 #[test]
