@@ -33,6 +33,7 @@ All 73 locked crates (direct and transitive) checked via `cargo metadata` use pe
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | https://crates.io/crates/serde_json | `--json` output & atomic journal | Yes |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | https://crates.io/crates/sha2 | SHA-256 verification manifests & plan token | Yes |
 | `toml` | 0.8.23 | MIT OR Apache-2.0 | https://crates.io/crates/toml | Declarative recipe parsing | Yes |
+| `eframe` | 0.29.1 | MIT OR Apache-2.0 | https://crates.io/crates/eframe | Optional native desktop UI (`--features gui`) | Only with `--features gui` |
 | `windows-sys` | 0.59.0 (direct), 0.101.0 (transitive) | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys | Win32 metadata/drive APIs | Yes |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | https://crates.io/crates/tempfile | Isolated temp fixture tests | No (dev-only) |
 

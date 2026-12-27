@@ -91,6 +91,9 @@ Binary lands at `target\release\offload.exe` (**1,005 KiB**, zero runtime depend
 .\target\release\offload.exe cleanup C:\Users\You\AppData\Local\pip\Cache
 .\target\release\offload.exe cleanup-tx <tx-id> --state-dir E:\Offload\state
 
+# Optional native Rust desktop UI (read-only / dry-run preview)
+cargo run --release --features gui --bin offload-gui
+
 # Optional Python local explainer (zero runtime deps; works with no Ollama installed)
 $env:PYTHONPATH = "agent\src"
 python -m offload_agent explain C:\ --no-hardlinks
