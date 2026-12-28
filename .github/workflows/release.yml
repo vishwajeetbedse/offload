@@ -87,7 +87,7 @@ jobs:
           Get-Content "installer\Output\SHA256SUMS.txt"
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: offload-windows-x64
           path: installer/Output/*
