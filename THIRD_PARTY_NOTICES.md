@@ -38,7 +38,7 @@ Default build checks **63** locked Windows crates (direct and transitive) and th
 | `windows-sys` | 0.59.0 (direct), 0.101.0 (transitive) | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys | Win32 metadata/drive APIs | Yes |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | https://crates.io/crates/tempfile | Isolated temp fixture tests | No (dev-only) |
 
-All transitive dependencies are locked in `Cargo.lock`.
+All transitive dependencies are locked in `Cargo.lock`. Note: the optional `--features gui` build pulls `epaint_default_fonts 0.29.1`, which embeds default fonts licensed under `OFL-1.1` and `LicenseRef-UFL-1.0` (Ubuntu Font License 1.0) in addition to `MIT OR Apache-2.0`.
 
 ## Archived Python M1 Prototype (`docs/archive/python-m1/`)
 

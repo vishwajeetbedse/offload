@@ -9,11 +9,7 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-    # Transitive unmaintained crates from eframe/epaint 0.29 (not direct deps, no CVE).
-    { id = "RUSTSEC-2024-0436", reason = "paste is a transitive build/proc-macro dependency via eframe 0.29; no security vulnerability" },
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25.1 is a transitive dependency via epaint/ab_glyph in eframe 0.29; unmaintained only, no CVE" },
-]
+ignore = []
 
 [licenses]
 version = 2
@@ -29,10 +25,14 @@ allow = [
     "MIT",
     "MIT-0",
     "MPL-2.0",
+    "OFL-1.1",
     "Unicode-3.0",
-    "Unicode-DFS-2016",
     "Zlib",
 ]
+
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["MIT", "Apache-2.0", "OFL-1.1", "LicenseRef-UFL-1.0"]
 
 [bans]
 multiple-versions = "allow"
