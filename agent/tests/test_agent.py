@@ -400,6 +400,104 @@ def test_cli_ask_text_output_unavailable_llm(
     assert "AI-assisted explanation:" not in out
 
 
+def test_cli_ask_all_and_timeout_are_passed_to_scan(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    fake_bin = tmp_path / "offload.exe"
+    fake_bin.write_text("", encoding="utf-8")
+    calls: list[dict[str, Any]] = []
+
+    def fake_fetch(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "scan_root": str(tmp_path),
+            "dry_run": True,
+            "suggested_target_drive": None,
+            "suggested_target_free_bytes": None,
+            "usually_safe_bytes": 0,
+            "safe_with_catch_bytes": 0,
+            "official_method_bytes": 0,
+            "protected_bytes": 0,
+            "recommendations": [],
+        }
+
+    monkeypatch.setattr(cli, "fetch_recommend", fake_fetch)
+    rc = cli.main(
+        [
+            "ask",
+            "what uses space?",
+            "--path",
+            str(tmp_path),
+            "--all",
+            "--timeout",
+            "5",
+            "--offload-bin",
+            str(fake_bin),
+            "--no-llm",
+        ]
+    )
+    assert rc == 0
+    assert calls[0]["show_all"] is True
+    assert calls[0]["timeout_seconds"] == 5.0
+
+
+def test_cli_invalid_timeout_is_rejected(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for value in ("0", "-1", "nan", "inf", "not-a-number"):
+        rc = cli.main(["ask", "what uses space?", "--timeout", value, "--no-llm"])
+        assert rc == 1
+        assert "--timeout must be a positive finite number" in capsys.readouterr().err
+
+
+def test_cli_text_output_deduplicates_rule_linked_kb_cards(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    fake_bin = tmp_path / "offload.exe"
+    fake_bin.write_text("", encoding="utf-8")
+    report = {
+        "scan_root": str(tmp_path),
+        "dry_run": True,
+        "suggested_target_drive": None,
+        "suggested_target_free_bytes": None,
+        "usually_safe_bytes": 2048,
+        "safe_with_catch_bytes": 0,
+        "official_method_bytes": 0,
+        "protected_bytes": 0,
+        "recommendations": [
+            {
+                "path": str(tmp_path / "AppData" / "Local" / "Temp"),
+                "unique_bytes": 2048,
+                "risk_label": "usually safe to remove",
+                "rule_id": "cache-user-temp",
+                "action_kind": "cleanable",
+                "reason": "User temporary folder.",
+                "method": "Clear temp files (skip locked)",
+            }
+        ],
+    }
+    monkeypatch.setattr(cli, "fetch_recommend", lambda **_kwargs: report)
+    rc = cli.main(
+        [
+            "explain",
+            str(tmp_path),
+            "--question",
+            "temp",
+            "--offload-bin",
+            str(fake_bin),
+            "--no-llm",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Per-user temporary files directory" in out
+    assert out.count("User Temporary Folder (usually safe to remove)") == 1
+    assert "Relevant knowledge cards:" not in out
+
+
 def test_cli_explain_with_mocked_binary_and_text_output(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
