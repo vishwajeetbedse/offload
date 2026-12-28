@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -51,6 +52,11 @@ def _add_llm_and_scan_options(parser: argparse.ArgumentParser) -> None:
         "--offload-bin",
         default=None,
         help="Optional path to the Rust offload executable.",
+    )
+    parser.add_argument(
+        "--timeout",
+        default=None,
+        help="Timeout in seconds for offload scans and Ollama requests (must be finite and > 0).",
     )
     parser.add_argument(
         "--json",
@@ -105,6 +111,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=10,
         help="Maximum number of recommendations when --path is given (default: 10).",
     )
+    ask_parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Include official-method and do-not-touch items in recommendations.",
+    )
     _add_llm_and_scan_options(ask_parser)
 
     kb_parser = subparsers.add_parser(
@@ -154,9 +165,15 @@ def _print_explanation_text(result: ExplanationResult) -> None:
             if item.kb_catch:
                 print(f"   kb_catch: {sanitize_untrusted(item.kb_catch, max_len=400)}")
 
-    if result.kb_cards:
+    displayed_rule_ids = {item.rule_id for item in result.items if item.rule_id}
+    trailing_cards = [
+        card
+        for card in result.kb_cards
+        if card.rule_id is None or card.rule_id not in displayed_rule_ids
+    ]
+    if trailing_cards:
         print("\nRelevant knowledge cards:")
-        for card in result.kb_cards:
+        for card in trailing_cards:
             print(
                 f"- [{card.card_id}] {card.title}\n"
                 f"  summary: {card.summary}\n"
@@ -189,8 +206,18 @@ def _empty_report() -> dict[str, object]:
 def _run_explain_or_ask(args: argparse.Namespace) -> int:
     # Always validate --ollama-url strictly, even when --no-llm is set.
     validated_url = validate_loopback_url(args.ollama_url)
+    timeout = _parse_timeout(args.timeout)
     use_llm = not bool(args.no_llm)
-    ollama_client = OllamaClient(base_url=validated_url, model=args.model) if use_llm else None
+    ollama_client = (
+        OllamaClient(
+            base_url=validated_url,
+            model=args.model,
+            timeout_seconds=timeout if timeout is not None else 30.0,
+        )
+        if use_llm
+        else None
+    )
+    scan_timeout = timeout if timeout is not None else 300.0
 
     if args.command == "explain":
         binary = find_offload_binary(args.offload_bin)
@@ -200,6 +227,7 @@ def _run_explain_or_ask(args: argparse.Namespace) -> int:
             top=args.top,
             no_hardlinks=bool(args.no_hardlinks),
             show_all=bool(args.all),
+            timeout_seconds=scan_timeout,
         )
         question: str | None = args.question
     else:
@@ -211,7 +239,8 @@ def _run_explain_or_ask(args: argparse.Namespace) -> int:
                 path=args.path,
                 top=args.top,
                 no_hardlinks=bool(args.no_hardlinks),
-                show_all=False,
+                show_all=bool(args.all),
+                timeout_seconds=scan_timeout,
             )
         else:
             report = _empty_report()
@@ -230,6 +259,18 @@ def _run_explain_or_ask(args: argparse.Namespace) -> int:
     else:
         _print_explanation_text(result)
     return 0
+
+
+def _parse_timeout(value: str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        timeout = float(value)
+    except ValueError:
+        raise ValueError("--timeout must be a positive finite number of seconds.") from None
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("--timeout must be a positive finite number of seconds.")
+    return timeout
 
 
 def _run_kb_search(args: argparse.Namespace) -> int:

@@ -140,6 +140,7 @@ def fetch_recommend(
     top: int = 20,
     no_hardlinks: bool = False,
     show_all: bool = False,
+    timeout_seconds: float = 300.0,
 ) -> dict[str, Any]:
     """Run ``offload recommend --json`` read-only against ``path``."""
     args = ["recommend", "--top", str(top), "--json"]
@@ -148,7 +149,7 @@ def fetch_recommend(
     if show_all:
         args.append("--all")
     args.extend(["--", str(path)])
-    data = run_offload_json(args, binary)
+    data = run_offload_json(args, binary, timeout_seconds=timeout_seconds)
     if not isinstance(data, dict):
         raise RuntimeError("offload recommend --json did not return a JSON object.")
     return data
