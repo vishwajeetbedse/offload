@@ -1,10 +1,19 @@
 # cargo-deny configuration for Offload (Apache-2.0).
-# Enforces permissive, Apache-2.0-compatible licenses and blocks known advisories.
+# Enforces permissive, Apache-2.0-compatible licenses and blocks known advisories
+# across Offload's Windows release target (x86_64-pc-windows-msvc).
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = true
 
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # Transitive unmaintained crates from eframe/epaint 0.29 (not direct deps, no CVE).
+    { id = "RUSTSEC-2024-0436", reason = "paste is a transitive build/proc-macro dependency via eframe 0.29; no security vulnerability" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25.1 is a transitive dependency via epaint/ab_glyph in eframe 0.29; unmaintained only, no CVE" },
+]
 
 [licenses]
 version = 2

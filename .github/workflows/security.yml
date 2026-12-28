@@ -13,19 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  cargo-audit:
+  cargo-deny:
     name: Rust Advisories & Licenses
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check Cargo security advisories
-        uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check licenses, bans, and sources (cargo-deny)
+      - name: Check advisories, licenses, bans, and sources (cargo-deny)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories licenses bans sources
