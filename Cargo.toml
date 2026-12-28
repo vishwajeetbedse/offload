@@ -41,7 +41,7 @@ path = "src/bin/offload-gui.rs"
 required-features = ["gui"]
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
