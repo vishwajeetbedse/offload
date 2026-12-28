@@ -26,8 +26,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
 OutputBaseFilename=Offload-Setup-{#MyAppVersion}-x64
-Compression=lzma2/ultra64
-SolidCompression=yes
+Compression=lzma2/normal
+SolidCompression=no
 WizardStyle=modern
 WizardImageFile=wizard-banner.bmp
 WizardSmallImageFile=wizard-small.bmp
@@ -106,6 +106,18 @@ begin
   Result := Cleaned;
 end;
 
+function ExpandKnownUserVars(S: string): string;
+begin
+  Result := S;
+  StringChangeEx(Result, '%LOCALAPPDATA%', ExpandConstant('{localappdata}'), True);
+  StringChangeEx(Result, '%USERPROFILE%', ExpandConstant('{userprofile}'), True);
+end;
+
+function PathMatchesDir(Entry, NormDir: string): Boolean;
+begin
+  Result := UpperCase(TrimTrailingSlash(ExpandKnownUserVars(Trim(Entry)))) = NormDir;
+end;
+
 procedure AddToUserPath(Dir: string);
 var
   Paths, NormDir, Remaining, Item: string;
@@ -128,7 +140,7 @@ begin
       Item := Copy(Remaining, 1, Sep - 1);
       Delete(Remaining, 1, Sep);
     end;
-    if UpperCase(TrimTrailingSlash(Trim(Item))) = NormDir then
+    if PathMatchesDir(Item, NormDir) then
       Exit;
   end;
   Paths := NormalizePathList(Paths);
@@ -163,7 +175,7 @@ begin
       Item := Copy(Remaining, 1, Sep - 1);
       Delete(Remaining, 1, Sep);
     end;
-    if UpperCase(TrimTrailingSlash(Trim(Item))) = NormDir then
+    if PathMatchesDir(Item, NormDir) then
       Changed := True
     else if Trim(Item) <> '' then
     begin
@@ -183,7 +195,23 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  StateDir, AppDir: string;
 begin
   if CurUninstallStep = usUninstall then
     RemoveFromUserPath(ExpandConstant('{app}'));
+  if CurUninstallStep = usPostUninstall then
+  begin
+    AppDir := ExpandConstant('{app}');
+    if DirExists(AppDir) then
+      RemoveDir(AppDir);
+    StateDir := ExpandConstant('{localappdata}\Offload');
+    if DirExists(StateDir) and (not UninstallSilent) then
+    begin
+      if MsgBox('Remove Offload application state and logs in ' + StateDir + '?'#13#10 +
+                'Your personal files and moved data will NOT be deleted.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(StateDir, True, True, True);
+    end;
+  end;
 end;

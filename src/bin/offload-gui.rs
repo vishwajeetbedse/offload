@@ -80,8 +80,8 @@ fn draw_folder_glyph(painter: &egui::Painter, rect: Rect, color: Color32) {
         Pos2::new(x + w * 0.44, y + h * 0.40),
     );
     let body = Rect::from_min_max(Pos2::new(x, y + h * 0.28), Pos2::new(x + w, y + h * 0.88));
-    painter.rect_filled(tab, Rounding::same(1.0), color);
-    painter.rect_filled(body, Rounding::same(2.0), color);
+    painter.rect_filled(tab, Rounding::ZERO, color);
+    painter.rect_filled(body, Rounding::ZERO, color);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,14 +195,42 @@ impl OffloadApp {
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
         visuals.widgets.inactive.bg_fill = BG_SURFACE;
         visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-        visuals.widgets.inactive.rounding = Rounding::same(3.0);
+        visuals.widgets.inactive.rounding = Rounding::ZERO;
         visuals.widgets.hovered.bg_fill = BG_HEADER;
         visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-        visuals.widgets.hovered.rounding = Rounding::same(3.0);
+        visuals.widgets.hovered.rounding = Rounding::ZERO;
         visuals.widgets.active.bg_fill = ACCENT_SOFT;
         visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-        visuals.widgets.active.rounding = Rounding::same(3.0);
+        visuals.widgets.active.rounding = Rounding::ZERO;
+        visuals.widgets.noninteractive.rounding = Rounding::ZERO;
+        visuals.widgets.open.rounding = Rounding::ZERO;
+        visuals.window_rounding = Rounding::ZERO;
+        visuals.menu_rounding = Rounding::ZERO;
         ctx.set_visuals(visuals);
+
+        // Prefer crisp native Windows UI fonts when present; keep embedded fallbacks.
+        let mut fonts = egui::FontDefinitions::default();
+        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
+            fonts
+                .font_data
+                .insert("segoe_ui".to_owned(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "segoe_ui".to_owned());
+        }
+        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consola.ttf") {
+            fonts
+                .font_data
+                .insert("consolas".to_owned(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .insert(0, "consolas".to_owned());
+        }
+        ctx.set_fonts(fonts);
 
         let mut style = (*ctx.style()).clone();
         style.spacing.item_spacing = Vec2::new(8.0, 5.0);
@@ -424,7 +452,7 @@ impl OffloadApp {
                         let resp = ui.selectable_label(
                             active,
                             RichText::new(label)
-                                .size(12.5)
+                                .size(13.0)
                                 .color(if active { ACCENT } else { INK_SECONDARY })
                                 .strong(),
                         );
@@ -437,11 +465,11 @@ impl OffloadApp {
                         Frame::none()
                             .fill(ACCENT_SOFT)
                             .stroke(Stroke::new(1.0_f32, Color32::from_rgb(176, 202, 224)))
-                            .rounding(Rounding::same(2.0))
+                            .rounding(Rounding::ZERO)
                             .inner_margin(Margin::symmetric(7.0, 2.0))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new("READ-ONLY").size(10.5).strong().color(ACCENT),
+                                    RichText::new("READ-ONLY").size(11.0).strong().color(ACCENT),
                                 );
                             });
                     });
@@ -487,7 +515,7 @@ impl OffloadApp {
                     let frame_resp = Frame::none()
                         .fill(fill)
                         .stroke(stroke)
-                        .rounding(Rounding::same(3.0))
+                        .rounding(Rounding::ZERO)
                         .inner_margin(Margin::symmetric(10.0, 8.0))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -501,7 +529,7 @@ impl OffloadApp {
                                 if !lbl.is_empty() {
                                     ui.label(
                                         RichText::new(sanitize_text(lbl))
-                                            .size(11.5)
+                                            .size(12.0)
                                             .color(INK_SECONDARY),
                                     );
                                 }
@@ -510,7 +538,7 @@ impl OffloadApp {
                                         RichText::new(sanitize_text(
                                             d.filesystem.as_deref().unwrap_or("-"),
                                         ))
-                                        .size(10.5)
+                                        .size(11.0)
                                         .color(INK_MUTED),
                                     );
                                 });
@@ -529,13 +557,13 @@ impl OffloadApp {
                                     egui::Sense::hover(),
                                 );
                                 ui.painter()
-                                    .rect_filled(bar_rect, Rounding::same(2.0), BAR_TRACK);
+                                    .rect_filled(bar_rect, Rounding::ZERO, BAR_TRACK);
                                 let fill_rect = Rect::from_min_size(
                                     bar_rect.min,
                                     Vec2::new(bar_rect.width() * frac, bar_rect.height()),
                                 );
                                 ui.painter()
-                                    .rect_filled(fill_rect, Rounding::same(2.0), bar_color);
+                                    .rect_filled(fill_rect, Rounding::ZERO, bar_color);
                                 ui.add_space(2.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
@@ -610,10 +638,10 @@ impl OffloadApp {
                         ("Elapsed", format!("{:.2} s", snap.elapsed_secs)),
                     ] {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(k).size(11.5).color(INK_SECONDARY));
+                            ui.label(RichText::new(k).size(12.0).color(INK_SECONDARY));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
-                                    RichText::new(v).size(11.5).monospace().color(INK_PRIMARY),
+                                    RichText::new(v).size(12.0).monospace().color(INK_PRIMARY),
                                 );
                             });
                         });
@@ -647,7 +675,7 @@ impl OffloadApp {
                     } else {
                         "Ready. Select a drive or folder and click Scan.".to_string()
                     };
-                    ui.label(RichText::new(msg).size(11.5).color(INK_SECONDARY));
+                    ui.label(RichText::new(msg).size(12.0).color(INK_SECONDARY));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             RichText::new(concat!(
@@ -708,7 +736,7 @@ impl OffloadApp {
             Frame::none()
                 .fill(BG_ROW_ALT)
                 .stroke(Stroke::new(1.0_f32, BORDER))
-                .rounding(Rounding::same(3.0))
+                .rounding(Rounding::ZERO)
                 .inner_margin(Margin::same(24.0))
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {
@@ -767,7 +795,7 @@ impl OffloadApp {
                             ui.allocate_ui(Vec2::new(col_name, 16.0), |ui| {
                                 ui.label(
                                     RichText::new("Name")
-                                        .size(11.5)
+                                        .size(12.0)
                                         .strong()
                                         .color(INK_SECONDARY),
                                 );
@@ -778,7 +806,7 @@ impl OffloadApp {
                                 |ui| {
                                     ui.label(
                                         RichText::new("Size")
-                                            .size(11.5)
+                                            .size(12.0)
                                             .strong()
                                             .color(INK_SECONDARY),
                                     );
@@ -790,7 +818,7 @@ impl OffloadApp {
                                 |ui| {
                                     ui.label(
                                         RichText::new("% of Parent")
-                                            .size(11.5)
+                                            .size(12.0)
                                             .strong()
                                             .color(INK_SECONDARY),
                                     );
@@ -802,7 +830,7 @@ impl OffloadApp {
                                 |ui| {
                                     ui.label(
                                         RichText::new("Files")
-                                            .size(11.5)
+                                            .size(12.0)
                                             .strong()
                                             .color(INK_SECONDARY),
                                     );
@@ -814,7 +842,7 @@ impl OffloadApp {
                                 |ui| {
                                     ui.label(
                                         RichText::new("Folders")
-                                            .size(11.5)
+                                            .size(12.0)
                                             .strong()
                                             .color(INK_SECONDARY),
                                     );
@@ -823,7 +851,7 @@ impl OffloadApp {
                             ui.allocate_ui(Vec2::new(col_risk, 16.0), |ui| {
                                 ui.label(
                                     RichText::new("Classification")
-                                        .size(11.5)
+                                        .size(12.0)
                                         .strong()
                                         .color(INK_SECONDARY),
                                 );
@@ -936,7 +964,7 @@ impl OffloadApp {
                                             Pos2::new(name_x, cy),
                                             egui::Align2::LEFT_CENTER,
                                             sanitize_text(&node.name),
-                                            FontId::proportional(12.5),
+                                            FontId::proportional(13.0),
                                             INK_PRIMARY,
                                         );
                                     }
@@ -947,7 +975,7 @@ impl OffloadApp {
                                         Pos2::new(x + col_size - 4.0, cy),
                                         egui::Align2::RIGHT_CENTER,
                                         format_bytes(Some(node.unique_bytes)),
-                                        FontId::monospace(11.5),
+                                        FontId::monospace(12.0),
                                         INK_PRIMARY,
                                     );
                                     x += col_size;
@@ -958,20 +986,13 @@ impl OffloadApp {
                                         Pos2::new(x + 8.0, cy - 4.0),
                                         Vec2::new(bar_w, 8.0),
                                     );
-                                    ui.painter().rect_filled(
-                                        bar_rect,
-                                        Rounding::same(1.0),
-                                        BAR_TRACK,
-                                    );
+                                    ui.painter()
+                                        .rect_filled(bar_rect, Rounding::ZERO, BAR_TRACK);
                                     let fill_rect = Rect::from_min_size(
                                         bar_rect.min,
                                         Vec2::new(bar_rect.width() * pct as f32, bar_rect.height()),
                                     );
-                                    ui.painter().rect_filled(
-                                        fill_rect,
-                                        Rounding::same(1.0),
-                                        ACCENT,
-                                    );
+                                    ui.painter().rect_filled(fill_rect, Rounding::ZERO, ACCENT);
                                     ui.painter().text(
                                         Pos2::new(x + col_pct - 4.0, cy),
                                         egui::Align2::RIGHT_CENTER,
@@ -1007,21 +1028,18 @@ impl OffloadApp {
                                         Pos2::new(x, cy - 8.5),
                                         Vec2::new((col_risk - 12.0).max(80.0), 17.0),
                                     );
-                                    ui.painter().rect_filled(
-                                        badge_rect,
-                                        Rounding::same(2.0),
-                                        badge_bg,
-                                    );
+                                    ui.painter()
+                                        .rect_filled(badge_rect, Rounding::ZERO, badge_bg);
                                     ui.painter().rect_stroke(
                                         badge_rect,
-                                        Rounding::same(2.0),
+                                        Rounding::ZERO,
                                         Stroke::new(0.5_f32, BORDER),
                                     );
                                     ui.painter().with_clip_rect(badge_rect).text(
                                         Pos2::new(badge_rect.left() + 6.0, cy),
                                         egui::Align2::LEFT_CENTER,
                                         node.risk_label,
-                                        FontId::proportional(10.5),
+                                        FontId::proportional(11.0),
                                         badge_fg,
                                     );
 
@@ -1054,7 +1072,7 @@ impl OffloadApp {
         Frame::none()
             .fill(BG_ROW_ALT)
             .stroke(Stroke::new(1.0_f32, BORDER))
-            .rounding(Rounding::same(3.0))
+            .rounding(Rounding::ZERO)
             .inner_margin(Margin::symmetric(10.0, 7.0))
             .show(ui, |ui| {
                 ui.set_min_height(56.0);
@@ -1086,7 +1104,7 @@ impl OffloadApp {
                                     format_bytes(Some(node.logical_bytes)),
                                     node.rule_id.unwrap_or("none (unknown)")
                                 ))
-                                .size(11.5)
+                                .size(12.0)
                                 .color(INK_SECONDARY),
                             );
                         });
@@ -1094,7 +1112,7 @@ impl OffloadApp {
                             Some(m) => format!("{}  —  Method: {m}", cls.reason),
                             None => cls.reason.to_string(),
                         };
-                        ui.label(RichText::new(detail).size(11.5).color(INK_MUTED));
+                        ui.label(RichText::new(detail).size(12.0).color(INK_MUTED));
                     }
                 } else {
                     ui.label(
@@ -1160,7 +1178,7 @@ impl OffloadApp {
                 Frame::none()
                     .fill(BG_SURFACE)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .rounding(Rounding::same(3.0))
+                    .rounding(Rounding::ZERO)
                     .inner_margin(Margin::symmetric(10.0, 8.0))
                     .show(&mut cols[idx], |ui| {
                         ui.set_width(ui.available_width());
@@ -1175,14 +1193,12 @@ impl OffloadApp {
                             Vec2::new(ui.available_width(), 3.0),
                             egui::Sense::hover(),
                         );
-                        ui.painter()
-                            .rect_filled(bar_rect, Rounding::same(1.0), tint);
+                        ui.painter().rect_filled(bar_rect, Rounding::ZERO, tint);
                         let accent_seg = Rect::from_min_size(
                             bar_rect.min,
                             Vec2::new((bar_rect.width() * 0.35).max(16.0), 3.0),
                         );
-                        ui.painter()
-                            .rect_filled(accent_seg, Rounding::same(1.0), fg);
+                        ui.painter().rect_filled(accent_seg, Rounding::ZERO, fg);
                     });
             }
         });
@@ -1248,12 +1264,12 @@ impl OffloadApp {
                                         );
                                         Frame::none()
                                             .fill(badge_bg)
-                                            .rounding(Rounding::same(2.0))
+                                            .rounding(Rounding::ZERO)
                                             .inner_margin(Margin::symmetric(6.0, 1.0))
                                             .show(ui, |ui| {
                                                 ui.label(
                                                     RichText::new(item.risk_label)
-                                                        .size(10.5)
+                                                        .size(11.0)
                                                         .color(badge_fg),
                                                 );
                                             });
@@ -1273,7 +1289,7 @@ impl OffloadApp {
                                             "{}  •  Method: {method}",
                                             item.reason
                                         ))
-                                        .size(11.5)
+                                        .size(12.0)
                                         .color(INK_SECONDARY),
                                     );
                                 })
@@ -1327,7 +1343,7 @@ impl OffloadApp {
                             } else {
                                 Stroke::new(1.0_f32, BORDER)
                             })
-                            .rounding(Rounding::same(3.0))
+                            .rounding(Rounding::ZERO)
                             .inner_margin(Margin::symmetric(10.0, 8.0))
                             .show(&mut cols[0], |ui| {
                                 ui.set_width(ui.available_width());
@@ -1345,7 +1361,7 @@ impl OffloadApp {
                                     );
                                     Frame::none()
                                         .fill(bg)
-                                        .rounding(Rounding::same(2.0))
+                                        .rounding(Rounding::ZERO)
                                         .inner_margin(Margin::symmetric(5.0, 1.0))
                                         .show(ui, |ui| {
                                             ui.label(
@@ -1377,7 +1393,7 @@ impl OffloadApp {
                         Frame::none()
                             .fill(BG_SURFACE)
                             .stroke(Stroke::new(1.0_f32, BORDER))
-                            .rounding(Rounding::same(3.0))
+                            .rounding(Rounding::ZERO)
                             .inner_margin(Margin::same(12.0))
                             .show(&mut cols[1], |ui| {
                                 ui.set_width(ui.available_width());
@@ -1395,7 +1411,7 @@ impl OffloadApp {
                                         "Official docs: {}",
                                         recipe.metadata.official_docs_url
                                     ))
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(ACCENT),
                                 );
                                 ui.add_space(8.0);
@@ -1438,7 +1454,7 @@ impl OffloadApp {
                             Frame::none()
                                 .fill(BG_ROW_ALT)
                                 .stroke(Stroke::new(1.0_f32, ACCENT))
-                                .rounding(Rounding::same(3.0))
+                                .rounding(Rounding::ZERO)
                                 .inner_margin(Margin::same(10.0))
                                 .show(&mut cols[1], |ui| {
                                     ui.set_width(ui.available_width());
@@ -1453,7 +1469,7 @@ impl OffloadApp {
                                             sanitize_text(&plan.source_dir)
                                         ))
                                         .monospace()
-                                        .size(11.5),
+                                        .size(12.0),
                                     );
                                     ui.label(
                                         RichText::new(format!(
@@ -1461,7 +1477,7 @@ impl OffloadApp {
                                             sanitize_text(&plan.target_dir)
                                         ))
                                         .monospace()
-                                        .size(11.5),
+                                        .size(12.0),
                                     );
                                     ui.label(
                                         RichText::new(format!(
@@ -1470,7 +1486,7 @@ impl OffloadApp {
                                             format_bytes(Some(plan.unique_bytes)),
                                             format_bytes(Some(plan.required_free_bytes)),
                                         ))
-                                        .size(11.5),
+                                        .size(12.0),
                                     );
                                     ui.label(
                                         RichText::new(format!("plan_sha256: {}", plan.plan_sha256))
@@ -1496,7 +1512,7 @@ impl OffloadApp {
             Frame::none()
                 .fill(BG_SURFACE)
                 .stroke(Stroke::new(1.0_f32, BORDER))
-                .rounding(Rounding::same(3.0))
+                .rounding(Rounding::ZERO)
                 .inner_margin(Margin::same(12.0))
                 .show(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
@@ -1512,12 +1528,12 @@ impl OffloadApp {
                         let (bg, fg) = risk_colors(lbl);
                         Frame::none()
                             .fill(bg)
-                            .rounding(Rounding::same(2.0))
+                            .rounding(Rounding::ZERO)
                             .inner_margin(Margin::symmetric(6.0, 2.0))
                             .show(ui, |ui| {
                                 ui.label(RichText::new(lbl).size(11.0).strong().color(fg));
                             });
-                        ui.label(RichText::new(desc).size(11.5).color(INK_SECONDARY));
+                        ui.label(RichText::new(desc).size(12.0).color(INK_SECONDARY));
                         ui.add_space(4.0);
                     }
                 });
@@ -1525,7 +1541,7 @@ impl OffloadApp {
             Frame::none()
                 .fill(BG_SURFACE)
                 .stroke(Stroke::new(1.0_f32, BORDER))
-                .rounding(Rounding::same(3.0))
+                .rounding(Rounding::ZERO)
                 .inner_margin(Margin::same(12.0))
                 .show(&mut cols[1], |ui| {
                     ui.set_width(ui.available_width());
@@ -1541,7 +1557,7 @@ impl OffloadApp {
                         "7. Treat file names and contents strictly as untrusted data.",
                         "8. Development and automated tests run on fixtures or disposable VMs.",
                     ] {
-                        ui.label(RichText::new(rule).size(11.5).color(INK_PRIMARY));
+                        ui.label(RichText::new(rule).size(12.0).color(INK_PRIMARY));
                         ui.add_space(2.0);
                     }
                 });
