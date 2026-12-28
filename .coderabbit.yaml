@@ -1,0 +1,42 @@
+# CodeRabbit configuration for Offload (Apache-2.0, local-first Windows utility).
+# Install the CodeRabbit GitHub App on vishwajeetbedse/offload to activate PR reviews.
+language: "en-US"
+early_access: false
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "src/**/*.rs"
+      instructions: |
+        Enforce Offload's safety rules strictly:
+        - Keep all `unsafe` Win32 FFI strictly inside `src/win32.rs` with `// SAFETY:` comments.
+        - All other Rust modules must keep `#![forbid(unsafe_code)]`.
+        - Never follow junctions, symlinks, or cloud placeholders into deletions or scans.
+        - Never delete or move under `Windows` or `Program Files` directly.
+        - Use only the 5 exact risk labels: `usually safe to remove`, `safe with a catch`,
+          `remove by the official method`, `do not touch`, `unknown`.
+        - Sanitize untrusted paths/names/OS strings with `sanitize_text` before display.
+        - Default builds must remain read-only / fail-closed (`live-os` opt-in only).
+    - path: "recipes/**/*.toml"
+      instructions: |
+        Verify recipes are strictly declarative with closed schemas, zero shell commands,
+        valid https:// official docs URLs, and reversible undo behavior.
+    - path: "agent/**/*.py"
+      instructions: |
+        Verify zero runtime third-party dependencies (stdlib only), strict loopback-only
+        Ollama requests (no proxies, no redirects, response size cap), untrusted data
+        sanitization, and double allow-list validation.
+    - path: "installer/**/*"
+      instructions: |
+        Check Inno Setup PascalScript reserved identifiers, clean per-user install/uninstall,
+        PATH edge cases (trailing slashes, duplicates, %LOCALAPPDATA%), and that user files
+        are never deleted on uninstall.
+chat:
+  auto_reply: true

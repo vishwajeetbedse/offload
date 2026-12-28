@@ -166,6 +166,12 @@ All `unsafe` Win32 FFI is isolated inside [`src/win32.rs`](src/win32.rs) with `/
 - **Does it download OneDrive Files On-Demand placeholders?** No. It inspects cached directory metadata only, recognizes Cloud Files reparse tags (`0x9000x01A`) and `OFFLINE` / `RECALL_*` attributes, never calls `CreateFileW` on cloud placeholders, and skips un-materialized cloud-only directories.
 - **Archive:** Earlier Milestone 0 drafts and the archived Python M1 prototype live in [`docs/archive/`](docs/archive/).
 
+## Contributors
+
+<a href="https://github.com/vishwajeetbedse/offload/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=vishwajeetbedse/offload" alt="Offload contributors">
+</a>
+
 ## Documentation
 
 - [docs/design.md](docs/design.md) — Architecture, module layout, and known limits
