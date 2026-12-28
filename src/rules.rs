@@ -592,6 +592,10 @@ impl Classifier {
         if leaf == "node_modules"
             && !norm.contains(r"\appdata\local\programs\")
             && !norm.contains(r"\appdata\roaming\npm\")
+            && !norm.contains(r"\.vscode\extensions\")
+            && !norm.contains(r"\.vscode-insiders\extensions\")
+            && !norm.contains(r"\.cursor\extensions\")
+            && !norm.contains(r"\cursor\extensions\")
         {
             return hit("dev-node-modules");
         }
@@ -863,6 +867,21 @@ mod tests {
             classify_path(r"C:\Users\alice\AppData\Roaming\npm\node_modules").action_kind,
             ActionKind::Unknown
         );
+        for path in [
+            r"C:\Users\alice\.vscode\extensions\foo.bar-1.0.0\node_modules",
+            r"C:\Users\alice\.vscode-insiders\extensions\foo.bar-1.0.0\node_modules",
+            r"C:\Users\alice\.cursor\extensions\foo.bar-1.0.0\node_modules",
+            r"C:\Users\alice\cursor\extensions\foo.bar-1.0.0\node_modules",
+        ] {
+            let rule = classify_path(path);
+            assert_eq!(rule.label, "unknown", "path={path}");
+            assert_eq!(rule.rule_id, None, "path={path}");
+            assert_eq!(rule.action_kind, ActionKind::Unknown, "path={path}");
+        }
+        let project_nm = classify_path(r"C:\Users\alice\projects\app\node_modules");
+        assert_eq!(project_nm.label, "safe with a catch");
+        assert_eq!(project_nm.rule_id, Some("dev-node-modules"));
+        assert_eq!(project_nm.action_kind, ActionKind::Cleanable);
 
         let venv = classify_path(r"C:\Users\alice\repo\.venv");
         assert_eq!(venv.label, "safe with a catch");
